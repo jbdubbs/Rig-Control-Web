@@ -8,6 +8,7 @@ import type { Socket } from "socket.io";
 import { getAppVersion } from "./context.ts";
 import type { ServerContext } from "./context.ts";
 import { parsePort } from "./serverConfig.ts";
+import { sanitizeHeaderText } from "./headerText.ts";
 import type {
   AuthenticatedSocket,
   UserRecord,
@@ -767,6 +768,7 @@ export function registerAdminHandlers(
         port: ctx.port,
         portSource: ctx.portSource,
         singleSessionPerUser: ctx.singleSessionPerUser,
+        headerText: ctx.headerText,
       });
     });
   });
@@ -858,6 +860,28 @@ export function registerAdminHandlers(
         detail: enabled ? "enabled" : "disabled",
       });
       if (enabled) enforceSingleSessionNow(ctx);
+      socket.emit("admin:op-result", { ok: true });
+    });
+  }));
+
+  socket.on("admin:set-header-text", withErrorGuard(socket, "admin:op-result", ({ text }: { text: unknown }) => {
+    requireAdmin(socket, ctx, (authInfo) => {
+      const sanitized = sanitizeHeaderText(text);
+      if (sanitized === null) {
+        socket.emit("admin:op-result", { ok: false, error: "Header text must be a string" });
+        return;
+      }
+      ctx.headerText = sanitized;
+      ctx.saveSettings();
+      appendAudit(ctx, {
+        ts: new Date().toISOString(),
+        event: "header_text_changed",
+        callsign: authInfo.callsign,
+        ip: socket.handshake.address,
+        detail: sanitized || "(cleared)",
+      });
+      // Every user sees this, so push it live rather than waiting for their next get-settings.
+      ctx.io.emit("settings-data", { headerText: sanitized });
       socket.emit("admin:op-result", { ok: true });
     });
   }));

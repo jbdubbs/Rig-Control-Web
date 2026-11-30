@@ -207,6 +207,7 @@ export async function startServer(appPath?: string, userDataPath?: string) {
         : { open: false, port: ctx.cwSettings.keyerPort },
       spectrumSettings: ctx.spectrumSettings,
       swrProtection: ctx.swrProtection,
+      headerText: ctx.headerText,
     });
     if (ctx.swrTrip) socket.emit("swr-trip", ctx.swrTrip);
     socket.emit("spectrum-supported", ctx.spectrumSupported);

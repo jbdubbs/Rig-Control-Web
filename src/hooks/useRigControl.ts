@@ -69,6 +69,8 @@ export function useRigControl({
   const [opError, setOpError] = useState<string | null>(null);
   const [swrProtection, setSwrProtection] = useState<SwrProtectionSettings>({ enabled: false, threshold: 3 });
   const [swrTrip, setSwrTrip] = useState<SwrTrip | null>(null);
+  // Admin-set radio name/location shown in the header (#136); "" = none.
+  const [headerText, setHeaderText] = useState("");
   const opErrorTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [rawCommand, setRawCommand] = useState("");
   const [consoleLogs, setConsoleLogs] = useState<{ cmd: string; resp: string; time: string }[]>([]);
@@ -426,6 +428,7 @@ export function useRigControl({
       if (data.isConnected !== undefined) setConnected(data.isConnected);
       if (data.pollRate) setPollRate(data.pollRate);
       if (data.swrProtection) setSwrProtection(data.swrProtection);
+      if (typeof data.headerText === "string") setHeaderText(data.headerText);
       if (data.clientHost) setHost(data.clientHost);
       if (data.clientPort) setPort(data.clientPort);
       const isAlreadyConnected = data.isConnected === true || connectedRef.current;
@@ -691,5 +694,6 @@ export function useRigControl({
     swrProtection,
     swrTrip,
     clearSwrTrip,
+    headerText,
   };
 }

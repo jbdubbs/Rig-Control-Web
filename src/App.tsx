@@ -381,6 +381,7 @@ export default function App() {
     swrProtection,
     swrTrip,
     clearSwrTrip,
+    headerText,
     tuneJustFinished,
     isDraggingRF,
     isDraggingRFLevel,
@@ -869,6 +870,16 @@ export default function App() {
                   </button>
                 )}
               </div>
+            ) : headerText ? (
+              // Admin-set radio name/location (#136). Only shown when no notice is active; a single
+              // truncated line, never wrapped.
+              <div
+                data-testid="header-custom-text"
+                title={headerText}
+                className="flex-1 min-w-0 px-2 text-center text-[10px] font-bold text-muted"
+              >
+                <span className="block truncate">{headerText}</span>
+              </div>
             ) : (
               <div className="flex-1" />
             )}
@@ -909,6 +920,19 @@ export default function App() {
               <img src="/rcw-r-64.png" className="w-7 h-7 flex-shrink-0" alt="" />
               <h1 className="text-xl font-bold tracking-tighter uppercase truncate">RigControl Web</h1>
             </div>
+            {/* Admin-set radio name/location (#136). Notices render in their own bar below the expanded
+                header, so they don't cover this and it stays put (the collapsed header's notice does
+                take this slot, and hides it). The zero flex-basis means it only takes leftover width,
+                so it truncates before the title. */}
+            {headerText && (
+              <div
+                data-testid="header-custom-text"
+                title={headerText}
+                className="flex-1 min-w-0 px-2 text-center text-xs sm:text-sm font-bold text-muted"
+              >
+                <span className="block truncate">{headerText}</span>
+              </div>
+            )}
             <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
               <HeaderMenu
                 variant="expanded"

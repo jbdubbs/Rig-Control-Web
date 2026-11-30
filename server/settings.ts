@@ -3,6 +3,7 @@ import { Socket } from "socket.io";
 import type { ServerContext } from "./context.ts";
 import { sanitizeSwrThreshold } from "./swrProtection.ts";
 import { sanitizePttSettings } from "./ptt.ts";
+import { sanitizeHeaderText } from "./headerText.ts";
 import { vlogInfra as vlog, vlogDx, debugFlags, setDebugFlag, type DebugFlags } from "./vlog.ts";
 
 export function sanitizePollRate(value: unknown, fallback = 2000): number {
@@ -55,6 +56,8 @@ export function loadSettings(ctx: ServerContext, settingsFile: string): void {
       ctx.spectrumSettings = { ...ctx.spectrumSettings, ...data.spectrumSettings };
     }
     ctx.singleSessionPerUser = data.singleSessionPerUser === true;
+    // Re-sanitized on load so a hand-edited settings.json can't bypass the length/character limits.
+    ctx.headerText = sanitizeHeaderText(data.headerText) ?? "";
     if (data.swrProtection) {
       ctx.swrProtection = {
         enabled: data.swrProtection.enabled === true,
@@ -95,6 +98,7 @@ export function saveSettings(ctx: ServerContext, settingsFile: string): void {
       spectrumSettings: ctx.spectrumSettings,
       swrProtection: ctx.swrProtection,
       singleSessionPerUser: ctx.singleSessionPerUser,
+      headerText: ctx.headerText,
       debugFlags,
     }, null, 2));
   } catch (e) {

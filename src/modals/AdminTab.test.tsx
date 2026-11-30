@@ -128,6 +128,43 @@ describe('AdminTab mutation double-click guard', () => {
   });
 });
 
+describe('AdminTab header text (#136)', () => {
+  const sysInfo = (headerText: string) => ({
+    version: '1', uptime: 0, nodeVersion: 'v1', certExpiry: 'x', port: 3000, portSource: 'default',
+    singleSessionPerUser: false, headerText,
+  });
+
+  it('seeds the input from the server, limits it to 50 chars, and emits the trimmed draft on Save', () => {
+    const socket = makeFakeSocket();
+    render(<AdminTab socket={socket} callsign="ADMIN" />);
+    act(() => socket.__emitServerEvent('admin:system-info', sysInfo('Old name')));
+
+    const input = screen.getByTestId('admin-header-text-input') as HTMLInputElement;
+    expect(input.value).toBe('Old name');
+    expect(input.maxLength).toBe(50);
+
+    fireEvent.change(input, { target: { value: 'New name' } });
+    fireEvent.click(screen.getByTestId('admin-header-text-save'));
+
+    const calls = socket.emit.mock.calls.filter((c: any[]) => c[0] === 'admin:set-header-text');
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1]).toEqual({ text: 'New name' });
+  });
+
+  it('keeps Save disabled until the draft differs, and Clear emits an empty string', () => {
+    const socket = makeFakeSocket();
+    render(<AdminTab socket={socket} callsign="ADMIN" />);
+    act(() => socket.__emitServerEvent('admin:system-info', sysInfo('Shack')));
+
+    expect((screen.getByTestId('admin-header-text-save') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('admin-header-text-clear'));
+
+    const calls = socket.emit.mock.calls.filter((c: any[]) => c[0] === 'admin:set-header-text');
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1]).toEqual({ text: '' });
+  });
+});
+
 describe('AdminTab single-session toggle (#130)', () => {
   const sysInfo = (singleSessionPerUser: boolean) => ({
     version: '1', uptime: 0, nodeVersion: 'v1', certExpiry: 'x', port: 3000, portSource: 'default', singleSessionPerUser,

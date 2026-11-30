@@ -151,6 +151,8 @@ export interface ServerContext {
   swrTrip: SwrTrip | null;
   /** Issue #130: when true, a non-admin callsign may hold only one session (clientId) at a time. */
   singleSessionPerUser: boolean;
+  /** Issue #136: admin-set radio name/location shown in the header for every user (max 50 chars, "" = none). */
+  headerText: string;
   // Open while an app-initiated ATU tune (`G TUNE`) runs; SWR is intentionally high then.
   tuneWindow: TuneWindow | null;
   swrGuardTimer: ReturnType<typeof setTimeout> | null;
@@ -447,6 +449,7 @@ export function createInitialContext(io: Server, baseDir: string, dataDir: strin
     swrProtection: { enabled: false, threshold: 3.0 },
     swrTrip: null,
     singleSessionPerUser: false,
+    headerText: "",
     tuneWindow: null,
     swrGuardTimer: null,
     potaSettings: { enabled: false, pollRate: 5, maxAge: 15 },

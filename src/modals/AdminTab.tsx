@@ -34,7 +34,11 @@ interface SystemInfo {
   port: number;
   portSource: "env" | "config" | "default";
   singleSessionPerUser: boolean;
+  headerText?: string;
 }
+
+// Mirrors HEADER_TEXT_MAX in server/headerText.ts (the server enforces it regardless).
+const HEADER_TEXT_MAX = 50;
 
 interface LockoutEntry {
   callsign: string;
@@ -120,6 +124,12 @@ export default function AdminTab({ socket, callsign }: Props) {
 
   // Clear prefs
   const [clearPrefsTarget, setClearPrefsTarget] = useState("");
+
+  // Header text (#136). The draft re-seeds only when the saved value itself changes, so an
+  // unrelated refetch never clobbers what the admin is typing.
+  const [headerDraft, setHeaderDraft] = useState("");
+  const savedHeaderText = systemInfo?.headerText ?? "";
+  useEffect(() => { setHeaderDraft(savedHeaderText); }, [savedHeaderText]);
 
   // Change port
   const [portInput, setPortInput] = useState("");
@@ -228,6 +238,12 @@ export default function AdminTab({ socket, callsign }: Props) {
     if (opPending) return;
     beginOp();
     socket?.emit("admin:set-single-session", { enabled });
+  };
+
+  const handleSaveHeaderText = (text: string) => {
+    if (opPending) return;
+    beginOp();
+    socket?.emit("admin:set-header-text", { text });
   };
 
   const handleChangeRole = (target: string, currentRole: "admin" | "regular") => {
@@ -417,6 +433,44 @@ export default function AdminTab({ socket, callsign }: Props) {
             + Add User
           </button>
         )}
+      </Section>
+
+      {/* ── Header Text ─────────────────────────────────────────────── */}
+      <Section title="Header Text">
+        <p className="text-xs text-muted mb-2">
+          Shown in the header for all users, e.g. the radio name and location. Status notices temporarily replace it.
+        </p>
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={headerDraft}
+            maxLength={HEADER_TEXT_MAX}
+            onChange={(e) => setHeaderDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") handleSaveHeaderText(headerDraft); }}
+            placeholder="e.g. FT-710 · Hartford, CT"
+            aria-label="Header text"
+            data-testid="admin-header-text-input"
+            disabled={!systemInfo}
+            className={cn(inputClass, "flex-1")}
+          />
+          <button
+            onClick={() => handleSaveHeaderText(headerDraft)}
+            disabled={!systemInfo || opPending || headerDraft.trim() === savedHeaderText}
+            data-testid="admin-header-text-save"
+            className={cn(btnClass, "bg-emerald-600 hover:bg-emerald-500 text-white border border-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed")}
+          >
+            Apply
+          </button>
+          <button
+            onClick={() => handleSaveHeaderText("")}
+            disabled={!systemInfo || opPending || savedHeaderText === ""}
+            data-testid="admin-header-text-clear"
+            className={cn(btnClass, "bg-panel-2 text-red-400 border border-red-500/40 hover:border-red-500/70 hover:bg-red-500/10 disabled:text-muted disabled:border-line disabled:hover:bg-panel-2 disabled:opacity-40 disabled:cursor-not-allowed")}
+          >
+            Clear
+          </button>
+        </div>
+        <p className="text-[0.6rem] text-faint-2 mt-1 text-right">{headerDraft.length}/{HEADER_TEXT_MAX}</p>
       </Section>
 
       {/* ── Active Sessions ─────────────────────────────────────────── */}
