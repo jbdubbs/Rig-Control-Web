@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import { test, expect } from '@playwright/test';
 import { getYaesuScopeHelperPath } from '../../server/yaesuScope.ts';
 import { startDummyRigctld, type DummyRigctld } from '../fixtures/rigctld-dummy.ts';
+import { openSettings, clickConnect, expectConnected, clickDisconnect, expectDisconnected } from '../e2e/header-menu.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -52,7 +53,7 @@ test.describe('SpectrumHamlibPanel (FT-710 / FT4222) against real hardware', () 
   test('reads live spectrum frames from the FT-710 over USB', async ({ page }) => {
     await page.goto('/');
 
-    await page.getByTitle('Rigctld Settings').click();
+    await openSettings(page);
     await page
       .locator('div.space-y-1:has(label:text-is("Host Address")) input')
       .fill('127.0.0.1');
@@ -60,10 +61,8 @@ test.describe('SpectrumHamlibPanel (FT-710 / FT4222) against real hardware', () 
       .locator('div.space-y-1:has(label:text-is("Port")) input[type="number"]')
       .fill(String(dummy.port));
     await page.locator('button:has(svg.lucide-x)').click();
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
+    await clickConnect(page);
+    await expectConnected(page, 10_000);
 
     await page.getByTitle('Spectrum scope settings').click();
     await page.getByRole('button', { name: 'FT-710 via USB', exact: true }).click();
@@ -109,9 +108,7 @@ test.describe('SpectrumHamlibPanel (FT-710 / FT4222) against real hardware', () 
       expect(await canvasFingerprint(spectrumCanvas)).not.toBe(baseline);
     }).toPass({ timeout: 10_000 });
 
-    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible({
-      timeout: 5_000,
-    });
+    await clickDisconnect(page);
+    await expectDisconnected(page, 5_000);
   });
 });

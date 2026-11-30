@@ -4,6 +4,7 @@ import { test, expect } from '../fixtures/test.ts';
 import { startDummyRigctld, type DummyRigctld } from '../fixtures/rigctld-dummy.ts';
 import { connectToDummy, disconnectFromDummy } from './connect-helper.ts';
 import { DEFAULT_COMPACT_LAYOUT, DEFAULT_PHONE_LAYOUT } from '../../src/hooks/useLayoutConfig.ts';
+import { openSettings } from './header-menu.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -54,7 +55,7 @@ test.describe('PTT hotkey against a real rigctld Dummy backend', () => {
     await page.goto('/');
     await connectToDummy(page, dummy);
 
-    await page.getByTitle('Rigctld Settings').click();
+    await openSettings(page);
     // Default RIGCTLD tab is already active.
     const rebindBtn = page.getByRole('button', { name: 'AltLeft', exact: true });
     await expect(rebindBtn).toBeVisible();
@@ -81,7 +82,7 @@ test.describe('PTT hotkey against a real rigctld Dummy backend', () => {
     await expect(ptt).not.toHaveClass(/border-red-500/, { timeout: 10_000 });
 
     // Restore the default so later spec runs see the documented AltLeft default.
-    await page.getByTitle('Rigctld Settings').click();
+    await openSettings(page);
     await page.getByRole('button', { name: 'KeyG', exact: true }).click();
     await page.keyboard.press('AltLeft');
     await expect(page.getByRole('button', { name: 'AltLeft', exact: true })).toBeVisible();

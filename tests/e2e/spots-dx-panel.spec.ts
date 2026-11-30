@@ -4,6 +4,7 @@ import { test, expect } from '../fixtures/test.ts';
 import { startDummyRigctld, type DummyRigctld } from '../fixtures/rigctld-dummy.ts';
 import { startSyntheticDxCluster, type SyntheticDxCluster } from '../fixtures/synthetic-dx-cluster.ts';
 import { DEFAULT_COMPACT_LAYOUT } from '../../src/hooks/useLayoutConfig.ts';
+import { openSettings, clickConnect, expectConnected, clickDisconnect, expectDisconnected } from './header-menu.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -47,7 +48,7 @@ test.describe('DX Cluster spots panel via synthetic telnet feed', () => {
     await page.goto('/');
 
     // Connect to the Dummy rig so tune-on-click has something to act on.
-    await page.getByTitle('Rigctld Settings').click();
+    await openSettings(page);
     await page
       .locator('div.space-y-1:has(label:text-is("Host Address")) input')
       .fill('127.0.0.1');
@@ -55,10 +56,8 @@ test.describe('DX Cluster spots panel via synthetic telnet feed', () => {
       .locator('div.space-y-1:has(label:text-is("Port")) input[type="number"]')
       .fill(String(dummy.port));
     await page.locator('button:has(svg.lucide-x)').click();
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
+    await clickConnect(page);
+    await expectConnected(page, 10_000);
 
     await expect(page.getByText('DX Cluster', { exact: true })).toBeVisible();
 
@@ -104,9 +103,7 @@ test.describe('DX Cluster spots panel via synthetic telnet feed', () => {
     const freqInput = page.getByTitle('Click to edit frequency');
     await expect(freqInput).toHaveValue('14.025000', { timeout: 5000 });
 
-    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible({
-      timeout: 5_000,
-    });
+    await clickDisconnect(page);
+    await expectDisconnected(page, 5_000);
   });
 });

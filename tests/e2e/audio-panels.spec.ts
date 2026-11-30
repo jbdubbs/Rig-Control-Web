@@ -3,6 +3,7 @@ import { fileURLToPath } from 'url';
 import { test, expect, type Page } from '../fixtures/test.ts';
 import { startDummyRigctld, type DummyRigctld } from '../fixtures/rigctld-dummy.ts';
 import { connectToDummy, disconnectFromDummy } from './connect-helper.ts';
+import { clickMenuItem } from './header-menu.ts';
 import { LOOPBACK_INPUT_NAME, LOOPBACK_OUTPUT_NAME } from '../fixtures/audio-loopback.ts';
 import { DEFAULT_COMPACT_LAYOUT, DEFAULT_PHONE_LAYOUT } from '../../src/hooks/useLayoutConfig.ts';
 
@@ -281,7 +282,7 @@ test.describe('AudioFeedPanel + SpectrumAudioPanel via a PipeWire loopback', () 
     await expect.poll(canvasFingerprint, { timeout: 15_000 }).not.toBe(before);
 
     // --- Logout ---
-    await page.getByTitle(/^Sign out/).click();
+    await clickMenuItem(page, /^Sign out/);
     await expect(page.getByPlaceholder('W1ABC')).toBeVisible({ timeout: 10_000 });
     // No AudioContext may remain running (and none may be rebuilt) on the login screen.
     await expect.poll(runningContexts, { timeout: 5_000 }).toBe(0);

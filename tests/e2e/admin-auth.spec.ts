@@ -1,5 +1,6 @@
 import { test, expect, type Browser, type Page } from '../fixtures/test.ts';
 import { AUTH_STATE_PATH, BASE_URL } from '../../playwright.config.ts';
+import { openSettings } from './header-menu.ts';
 
 // Covers ground CLAUDE.md's backlog table flagged as untested: admin user
 // CRUD, auth:kicked (via admin:force-logout), and token refresh on reload.
@@ -19,7 +20,7 @@ const SCRATCH_RESET_PASSWORD = 'ScratchReset456!';
 const SCRATCH_NEW_PASSWORD = 'ScratchChosen789!';
 
 async function openAdminTab(page: Page) {
-  await page.getByTitle('Rigctld Settings').click();
+  await openSettings(page);
   await page.getByRole('button', { name: 'admin', exact: true }).click();
 }
 
@@ -204,7 +205,7 @@ test.describe.serial('Admin / Auth e2e flows', () => {
 
   test('reloading an authenticated session survives via token refresh', async ({ page }) => {
     await page.goto('/');
-    await expect(page.getByTitle('Rigctld Settings')).toBeVisible();
+    await expect(page.getByTitle('Menu').first()).toBeVisible();
 
     await page.reload();
 
@@ -212,6 +213,6 @@ test.describe.serial('Admin / Auth e2e flows', () => {
     // land the reload straight back in the authenticated app shell, not
     // bounce through the login screen.
     await expect(page.getByPlaceholder('W1ABC')).toHaveCount(0);
-    await expect(page.getByTitle('Rigctld Settings')).toBeVisible();
+    await expect(page.getByTitle('Menu').first()).toBeVisible();
   });
 });

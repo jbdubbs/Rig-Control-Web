@@ -1,44 +1,46 @@
 import { test, expect } from '../fixtures/test.ts';
+import { openHeaderMenu, openSettings } from './header-menu.ts';
 
 test.describe('UI scale', () => {
-  test('header zoom button opens a 50-200% slider that scales the page, persists, and resets', async ({ page }) => {
-    // 1600px stays >= 768px effective even at 200%, so the Compact header (and its popover) remains.
+  test('header menu UI Scale stepper spans 50-200%, scales the page, persists, and resets', async ({ page }) => {
+    // 1600px stays >= 768px effective even at 200%, so the Compact layout (and its header menu) remains.
     await page.setViewportSize({ width: 1600, height: 900 });
     await page.goto('/');
     const zoom = () => page.evaluate(() => document.documentElement.style.zoom);
     const stored = () => page.evaluate(() => localStorage.getItem('ui-scale'));
+    const value = page.getByTestId('ui-scale-value');
 
-    await page.getByRole('button', { name: 'UI scale' }).click();
-    const slider = page.getByRole('slider', { name: 'UI scale' });
-    await expect(slider).toHaveAttribute('min', '50');
-    await expect(slider).toHaveAttribute('max', '200');
-    await expect(slider).toHaveAttribute('step', '25');
-    await expect(page.getByTestId('ui-scale-value')).toHaveText('100%');
+    await openHeaderMenu(page);
+    await expect(value).toHaveText('100%');
     await expect(page.getByRole('button', { name: 'Reset UI scale' })).toBeDisabled();
 
-    await slider.fill('150');
-    await expect(page.getByTestId('ui-scale-value')).toHaveText('150%');
+    await page.getByRole('button', { name: 'Increase UI scale' }).click();
+    await page.getByRole('button', { name: 'Increase UI scale' }).click();
+    await expect(value).toHaveText('150%'); // menu stays open while stepping
     expect(await zoom()).toBe('1.5');
     expect(await stored()).toBe('1.5');
 
     await page.reload();
     expect(await zoom()).toBe('1.5');
 
-    // Popover closes on Escape and on an outside click.
-    await page.getByRole('button', { name: 'UI scale' }).click();
-    await expect(page.getByTestId('ui-scale-popover')).toBeVisible();
+    // Menu closes on Escape.
+    await openHeaderMenu(page);
+    await expect(value).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('ui-scale-popover')).toHaveCount(0);
+    await expect(value).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'UI scale' }).click();
+    await openHeaderMenu(page);
     await page.getByRole('button', { name: 'Reset UI scale' }).click();
-    await expect(page.getByTestId('ui-scale-value')).toHaveText('100%');
+    await expect(value).toHaveText('100%');
     expect(await zoom()).toBe('');
     expect(await stored()).toBe('1');
 
-    await slider.fill('50');
+    for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Decrease UI scale' }).click();
+    await expect(value).toHaveText('50%');
     expect(await zoom()).toBe('0.5');
-    await slider.fill('200');
+    await page.getByRole('button', { name: 'Reset UI scale' }).click();
+    for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Increase UI scale' }).click();
+    await expect(value).toHaveText('200%');
     expect(await zoom()).toBe('2');
     await page.getByRole('button', { name: 'Reset UI scale' }).click();
     expect(await zoom()).toBe('');
@@ -53,7 +55,7 @@ test.describe('UI scale', () => {
 
   test('no longer has a Display tab in General Settings', async ({ page }) => {
     await page.goto('/');
-    await page.getByTitle('Rigctld Settings').click();
+    await openSettings(page);
     await expect(page.getByRole('button', { name: 'cw', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'display', exact: true })).toHaveCount(0);
   });
@@ -63,17 +65,19 @@ test.describe('UI scale', () => {
     // Seed only when absent: init scripts re-run on reload and would clobber the later value.
     await page.addInitScript(() => { if (!localStorage.getItem('ui-scale')) localStorage.setItem('ui-scale', '1.25'); }); // 800px effective
     await page.goto('/');
-    await expect(page.getByTitle('Rigctld Settings')).toBeVisible();
-    await expect(page.getByTitle('Menu')).toHaveCount(0);
+    await openHeaderMenu(page);
+    await expect(page.getByRole('button', { name: 'Full Screen & Stay Awake' })).toHaveCount(0); // phone-only row
+    await page.keyboard.press('Escape');
 
     await page.evaluate(() => localStorage.setItem('ui-scale', '2')); // 500px effective
     await page.reload();
-    await expect(page.getByTitle('Menu').first()).toBeVisible();
+    await openHeaderMenu(page);
+    await expect(page.getByRole('button', { name: 'Full Screen & Stay Awake' })).toBeVisible();
 
     await page.evaluate(() => localStorage.removeItem('ui-scale'));
   });
 
-  test('phone hamburger menu has a UI Scale stepper that stays open while stepping', async ({ page }) => {
+  test('phone header menu has a UI Scale stepper that stays open while stepping', async ({ page }) => {
     // 320px stays < 768px effective across the whole 50-200% range (at 50% a 390px viewport
     // would have 780px and flip to the Compact layout).
     await page.setViewportSize({ width: 320, height: 800 });
@@ -90,7 +94,7 @@ test.describe('UI scale', () => {
     await expect(value).toHaveText('100%');
     expect(await page.evaluate(() => document.documentElement.style.zoom)).toBe('');
 
-    // Same 50-200% range as the compact slider.
+    // Same 50-200% range as the compact layout.
     for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Decrease UI scale' }).click();
     await expect(value).toHaveText('50%');
     await expect(page.getByRole('button', { name: 'Decrease UI scale' })).toBeDisabled();

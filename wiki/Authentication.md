@@ -42,7 +42,7 @@ Both roles have identical access to the radio controls, audio, and spots feature
 
 Any logged-in user can change their own password:
 
-1. Open **General Settings** (gear icon).
+1. Open the header **menu** (☰) → **Settings**.
 2. Click **Change Password** in the header area (shown next to your callsign and the Logout button).
 3. Enter your current password, then your new password (minimum 8 characters, maximum 72 characters).
 
@@ -52,7 +52,7 @@ Passwords are hashed with bcrypt (cost factor 12). The 72-character limit is enf
 
 ## Logging Out
 
-Click the **Logout** button in the top-right corner of the app header. Your JWT token is removed from `localStorage` and the login screen appears immediately.
+Open the header **menu** (☰) and choose **Sign out**. Your JWT token is removed from `localStorage` and the login screen appears immediately.
 
 ---
 

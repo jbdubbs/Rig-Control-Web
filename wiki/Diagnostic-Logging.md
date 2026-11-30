@@ -6,7 +6,7 @@ When something is not working as expected — audio cutting out, the rig not con
 
 ## In-App Diagnostics Tab (Recommended)
 
-The easiest way to capture a diagnostic log no longer requires relaunching the app from a terminal. Open **General Settings** (gear icon) → **DIAGNOSTICS** tab:
+The easiest way to capture a diagnostic log no longer requires relaunching the app from a terminal. Open the header **menu** (☰) → **Settings** → **DIAGNOSTICS** tab:
 
 - **Debug Flags** — check any of the subsystem flags (Rig, Audio, Video, CW, Infra, Spectrum, Spots, DX Cluster, WSJTX, FT8) to turn on that logging immediately, with no restart needed. Click **Enable All** to turn everything on at once.
 - **Diagnostic Log** — a live, scrolling panel showing merged output from the server console, the Electron renderer console, and every connected browser tab's console, combined into a single timestamped feed. It keeps a rolling 10-minute buffer.

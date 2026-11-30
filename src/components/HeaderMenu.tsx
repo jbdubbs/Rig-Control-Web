@@ -3,7 +3,7 @@ import { LayoutGrid, LogOut, Maximize, Menu, Minimize, Moon, Plug, Settings, Sun
 import { cn } from "../utils";
 import UiScaleControl, { type UiScaleControlProps } from "./UiScaleControl";
 
-export interface PhoneHeaderMenuProps {
+export interface HeaderMenuProps {
   variant: "collapsed" | "expanded";
   uiConnected: boolean;
   onToggleConnect: () => void;
@@ -11,8 +11,9 @@ export interface PhoneHeaderMenuProps {
   onOpenSettings: () => void;
   isEditMode: boolean;
   onToggleEditMode: () => void;
-  isFullscreenActive: boolean;
-  onToggleFullscreen: () => void;
+  isFullscreenActive?: boolean;
+  // Phone-only (wake lock): the row is hidden when omitted.
+  onToggleFullscreen?: () => void;
   theme: "dark" | "light";
   onToggleTheme: () => void;
   uiScale: UiScaleControlProps;
@@ -20,12 +21,12 @@ export interface PhoneHeaderMenuProps {
   callsign: string;
 }
 
-// Phone-only hamburger menu (issue #61): the phone header has no room for a
-// 6th icon at any realistic width (measured empirically — the icon
-// cluster's trailing margin stays ~21px regardless of viewport width from
-// 360px up, while a 6th icon needs ~40px), so every action besides the
+// Header hamburger menu shared by the Compact and Phone layouts. Phone (issue
+// #61) has no room for a 6th icon at any realistic width (measured: the icon
+// cluster's trailing margin stays ~21px from 360px up, while a 6th icon needs
+// ~40px); Compact (issue #132) got too cluttered. So every action besides the
 // collapse/expand chevron lives here instead of inline.
-function PhoneHeaderMenu({
+function HeaderMenu({
   variant,
   uiConnected,
   onToggleConnect,
@@ -40,7 +41,7 @@ function PhoneHeaderMenu({
   uiScale,
   onLogout,
   callsign,
-}: PhoneHeaderMenuProps) {
+}: HeaderMenuProps) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -50,8 +51,15 @@ function PhoneHeaderMenu({
       if (containerRef.current?.contains(e.target as Node)) return;
       setIsOpen(false);
     };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsOpen(false);
+    };
     document.addEventListener("pointerdown", onPointerDown, true);
-    return () => document.removeEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [isOpen]);
 
   // Connect/Settings used to double as at-a-glance status icons (red/green)
@@ -97,7 +105,7 @@ function PhoneHeaderMenu({
             className={rowClass(false)}
           >
             <Settings size={16} className={rigctldRunning ? "text-emerald-500" : "text-red-500"} />
-            Rigctld Settings
+            Settings
           </button>
           <button
             onClick={() => { setIsOpen(false); onToggleEditMode(); }}
@@ -106,13 +114,15 @@ function PhoneHeaderMenu({
             <LayoutGrid size={16} />
             {isEditMode ? "Exit Layout Editor" : "Edit Layout"}
           </button>
-          <button
-            onClick={() => { setIsOpen(false); onToggleFullscreen(); }}
-            className={rowClass(isFullscreenActive)}
-          >
-            {isFullscreenActive ? <Minimize size={16} /> : <Maximize size={16} />}
-            {isFullscreenActive ? "Exit Full Screen" : "Full Screen & Stay Awake"}
-          </button>
+          {onToggleFullscreen && (
+            <button
+              onClick={() => { setIsOpen(false); onToggleFullscreen(); }}
+              className={rowClass(!!isFullscreenActive)}
+            >
+              {isFullscreenActive ? <Minimize size={16} /> : <Maximize size={16} />}
+              {isFullscreenActive ? "Exit Full Screen" : "Full Screen & Stay Awake"}
+            </button>
+          )}
           <button
             onClick={() => { setIsOpen(false); onToggleTheme(); }}
             className={rowClass(false)}
@@ -137,4 +147,4 @@ function PhoneHeaderMenu({
   );
 }
 
-export default React.memo(PhoneHeaderMenu);
+export default React.memo(HeaderMenu);

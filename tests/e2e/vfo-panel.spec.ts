@@ -2,6 +2,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { test, expect } from '../fixtures/test.ts';
 import { startDummyRigctld, type DummyRigctld } from '../fixtures/rigctld-dummy.ts';
+import { openSettings, clickConnect, expectConnected, clickDisconnect, expectDisconnected } from './header-menu.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -25,7 +26,7 @@ test.describe('VfoPanel against a real rigctld Dummy backend', () => {
     await page.goto('/');
 
     // Point the client at the Dummy rigctld instance via the real Settings UI.
-    await page.getByTitle('Rigctld Settings').click();
+    await openSettings(page);
     // Scoped by label text: the modal also has a "Listen Address" field
     // (rigctld's own bind address) with the same 127.0.0.1 placeholder.
     await page
@@ -36,10 +37,8 @@ test.describe('VfoPanel against a real rigctld Dummy backend', () => {
       .fill(String(dummy.port));
     await page.locator('button:has(svg.lucide-x)').click();
 
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
+    await clickConnect(page);
+    await expectConnected(page, 10_000);
 
     // Dummy's default simulated frequency is 145 MHz.
     const freqInput = page.getByTitle('Click to edit frequency');
@@ -57,9 +56,7 @@ test.describe('VfoPanel against a real rigctld Dummy backend', () => {
     // abrupt process kill while still "connected" reads as an unexpected
     // drop, triggering the server's 5s auto-reconnect loop against a port
     // that no longer exists and interfering with whichever spec runs next.
-    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible({
-      timeout: 5_000,
-    });
+    await clickDisconnect(page);
+    await expectDisconnected(page, 5_000);
   });
 });

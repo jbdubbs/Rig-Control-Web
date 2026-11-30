@@ -36,7 +36,7 @@ RigControl Web automatically switches between two layouts based on the width of 
 | **Phone** | Screen narrower than 768 pixels — portrait phones and small tablets |
 | **Compact** | Screen 768 pixels or wider — landscape phones, tablets, and desktop windows |
 
-Both layouts show the same information and controls, just arranged differently for the available space. On the phone layout, a hamburger menu in the header holds Connect, Settings, layout Edit, Log out, and a **Full Screen** toggle that also keeps the screen awake.
+Both layouts show the same information and controls, just arranged differently for the available space. Both layouts use a hamburger menu in the header that holds Connect, Settings, Edit Layout, Theme, UI Scale and Sign out; the phone layout adds a **Full Screen** toggle that also keeps the screen awake.
 
 ---
 

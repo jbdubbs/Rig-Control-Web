@@ -1,20 +1,14 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, lazy, Suspense } from "react";
 import { io, Socket } from "socket.io-client";
 import {
-  Plug,
-  Unplug,
   Settings,
   Mic,
   Server,
   Monitor,
   Zap,
   X,
-  LayoutGrid,
-  LogOut,
   ChevronDown,
   ChevronUp,
-  Sun,
-  Moon,
 } from "lucide-react";
 import { cn } from "./utils";
 import PhoneLayout from "./layouts/PhoneLayout";
@@ -27,8 +21,7 @@ const VideoSettingsModal = lazy(() => import("./modals/VideoSettingsModal"));
 const AudioSettingsModal = lazy(() => import("./modals/AudioSettingsModal"));
 import LoginScreen from "./components/LoginScreen";
 import ChangePasswordModal from "./components/ChangePasswordModal";
-import PhoneHeaderMenu from "./components/PhoneHeaderMenu";
-import UiScaleHeaderControl from "./components/UiScaleHeaderControl";
+import HeaderMenu from "./components/HeaderMenu";
 import { useAuth } from "./hooks/useAuth";
 import { useTheme } from "./hooks/useTheme";
 import { useUiScale } from "./hooks/useUiScale";
@@ -854,77 +847,22 @@ export default function App() {
               <div className="flex-1" />
             )}
             <div className="flex items-center gap-1 flex-shrink-0">
-              {isCompact && (
-                <>
-                  <button
-                    onClick={handleConnect}
-                    className={cn(
-                      "p-1 rounded transition-all flex-shrink-0",
-                      uiConnected
-                        ? "text-red-500 hover:bg-red-500/10"
-                        : "text-emerald-500 hover:bg-emerald-500/10"
-                    )}
-                    title={uiConnected ? "Disconnect" : "Connect"}
-                  >
-                    {uiConnected ? <Unplug size={14} /> : <Plug size={14} />}
-                  </button>
-                  <button
-                    onClick={() => setIsSettingsOpen(true)}
-                    className={cn(
-                      "p-1 rounded transition-all flex-shrink-0",
-                      rigctldProcessStatus === "running" ? "text-emerald-500 hover:bg-emerald-500/10" : "text-red-500 hover:bg-red-500/10"
-                    )}
-                    title="Rigctld Settings"
-                  >
-                    <Settings size={14} />
-                  </button>
-                  <button
-                    onClick={() => setIsCompactEditMode(v => !v)}
-                    className={cn(
-                      "p-1 rounded transition-all flex-shrink-0",
-                      isCompactEditMode
-                        ? "text-emerald-400 bg-emerald-500/10"
-                        : "text-muted hover:text-emerald-400"
-                    )}
-                    title={isCompactEditMode ? "Exit layout editor" : "Edit layout"}
-                  >
-                    <LayoutGrid size={14} />
-                  </button>
-                  <UiScaleHeaderControl scale={uiScale} onSet={setUiScale} onReset={resetUiScale} variant="collapsed" />
-                  <button
-                    onClick={toggleTheme}
-                    className="p-1 rounded text-muted hover:text-ink transition-all flex-shrink-0"
-                    title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-                  >
-                    {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-                  </button>
-                  <button
-                    onClick={logout}
-                    className="p-1 rounded text-muted hover:text-red-400 hover:bg-red-500/10 transition-all flex-shrink-0"
-                    title={`Sign out (${currentUser?.callsign ?? ''})`}
-                  >
-                    <LogOut size={14} />
-                  </button>
-                </>
-              )}
-              {isPhone && (
-                <PhoneHeaderMenu
-                  variant="collapsed"
-                  uiConnected={uiConnected}
-                  onToggleConnect={handleConnect}
-                  rigctldRunning={rigctldProcessStatus === "running"}
-                  onOpenSettings={() => setIsSettingsOpen(true)}
-                  isEditMode={isPhoneEditMode}
-                  onToggleEditMode={() => setIsPhoneEditMode(v => !v)}
-                  isFullscreenActive={isFullscreenWakeLockActive}
-                  onToggleFullscreen={toggleFullscreenWakeLock}
-                  theme={theme}
-                  onToggleTheme={toggleTheme}
-                  uiScale={uiScaleControls}
-                  onLogout={logout}
-                  callsign={currentUser?.callsign ?? ''}
-                />
-              )}
+              <HeaderMenu
+                variant="collapsed"
+                uiConnected={uiConnected}
+                onToggleConnect={handleConnect}
+                rigctldRunning={rigctldProcessStatus === "running"}
+                onOpenSettings={() => setIsSettingsOpen(true)}
+                isEditMode={isPhone ? isPhoneEditMode : isCompactEditMode}
+                onToggleEditMode={() => (isPhone ? setIsPhoneEditMode : setIsCompactEditMode)(v => !v)}
+                isFullscreenActive={isFullscreenWakeLockActive}
+                onToggleFullscreen={isPhone ? toggleFullscreenWakeLock : undefined}
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                uiScale={uiScaleControls}
+                onLogout={logout}
+                callsign={currentUser?.callsign ?? ''}
+              />
               <button
                 onClick={() => setHeaderCollapsed(false)}
                 className="p-1 hover:bg-ink/5 rounded text-muted flex-shrink-0"
@@ -944,77 +882,22 @@ export default function App() {
               <h1 className="text-xl font-bold tracking-tighter uppercase truncate">RigControl Web</h1>
             </div>
             <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
-              {isCompact && (
-                <>
-                  <button
-                    onClick={handleConnect}
-                    className={cn(
-                      "p-1.5 sm:px-6 sm:py-2 rounded-lg font-bold uppercase text-sm transition-all flex items-center gap-2",
-                      uiConnected
-                        ? "bg-red-500/20 text-red-500 border border-red-500/50 hover:bg-red-500 hover:text-ink"
-                        : "bg-emerald-500/20 text-emerald-500 border border-emerald-500/50 hover:bg-emerald-500 hover:text-ink"
-                    )}
-                  >
-                    {uiConnected ? <Unplug size={16} className="flex-shrink-0" /> : <Plug size={16} className="flex-shrink-0" />}
-                    <span className="hidden sm:inline">{uiConnected ? "Disconnect" : "Connect"}</span>
-                  </button>
-                  <button
-                    onClick={() => setIsSettingsOpen(true)}
-                    className={cn(
-                      "p-1.5 sm:p-2 bg-app border border-line rounded-lg transition-all flex-shrink-0",
-                      rigctldProcessStatus === "running" ? "text-emerald-500 border-emerald-500/50" : "text-red-500 border-red-500/50"
-                    )}
-                    title="Rigctld Settings"
-                  >
-                    <Settings size={18} />
-                  </button>
-                  <button
-                    onClick={() => setIsCompactEditMode(v => !v)}
-                    className={cn(
-                      "p-1.5 sm:p-2 bg-app border rounded-lg transition-all flex-shrink-0",
-                      isCompactEditMode
-                        ? "text-emerald-400 border-emerald-500/70 bg-emerald-500/10"
-                        : "text-muted border-line hover:text-emerald-400"
-                    )}
-                    title={isCompactEditMode ? "Exit layout editor" : "Edit layout"}
-                  >
-                    <LayoutGrid size={18} />
-                  </button>
-                  <UiScaleHeaderControl scale={uiScale} onSet={setUiScale} onReset={resetUiScale} variant="expanded" />
-                  <button
-                    onClick={toggleTheme}
-                    className="p-1.5 sm:p-2 bg-app border border-line rounded-lg text-muted hover:text-ink transition-all flex-shrink-0"
-                    title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-                  >
-                    {theme === "dark" ? <Sun size={18} /> : <Moon size={18} />}
-                  </button>
-                  <button
-                    onClick={logout}
-                    className="p-1.5 sm:p-2 bg-app border border-line rounded-lg text-muted hover:text-red-400 hover:border-red-500/50 transition-all flex-shrink-0"
-                    title={`Sign out (${currentUser?.callsign ?? ''})`}
-                  >
-                    <LogOut size={18} />
-                  </button>
-                </>
-              )}
-              {isPhone && (
-                <PhoneHeaderMenu
-                  variant="expanded"
-                  uiConnected={uiConnected}
-                  onToggleConnect={handleConnect}
-                  rigctldRunning={rigctldProcessStatus === "running"}
-                  onOpenSettings={() => setIsSettingsOpen(true)}
-                  isEditMode={isPhoneEditMode}
-                  onToggleEditMode={() => setIsPhoneEditMode(v => !v)}
-                  isFullscreenActive={isFullscreenWakeLockActive}
-                  onToggleFullscreen={toggleFullscreenWakeLock}
-                  theme={theme}
-                  onToggleTheme={toggleTheme}
-                  uiScale={uiScaleControls}
-                  onLogout={logout}
-                  callsign={currentUser?.callsign ?? ''}
-                />
-              )}
+              <HeaderMenu
+                variant="expanded"
+                uiConnected={uiConnected}
+                onToggleConnect={handleConnect}
+                rigctldRunning={rigctldProcessStatus === "running"}
+                onOpenSettings={() => setIsSettingsOpen(true)}
+                isEditMode={isPhone ? isPhoneEditMode : isCompactEditMode}
+                onToggleEditMode={() => (isPhone ? setIsPhoneEditMode : setIsCompactEditMode)(v => !v)}
+                isFullscreenActive={isFullscreenWakeLockActive}
+                onToggleFullscreen={isPhone ? toggleFullscreenWakeLock : undefined}
+                theme={theme}
+                onToggleTheme={toggleTheme}
+                uiScale={uiScaleControls}
+                onLogout={logout}
+                callsign={currentUser?.callsign ?? ''}
+              />
               <button
                 onClick={() => setHeaderCollapsed(true)}
                 className="p-1.5 sm:p-2 bg-app border border-line rounded-lg text-muted hover:text-ink transition-all flex-shrink-0"

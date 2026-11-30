@@ -49,7 +49,7 @@ If your radio supports CW keying over USB, look for a similar menu — it is usu
 
 ## Step 2: App Settings
 
-Open RigControl Web and click the **gear icon** (&#9881;) in the top-right corner to open General Settings, then select the **CW** tab.
+Open RigControl Web and open the header **menu** (☰) in the top-right corner and choose **Settings**, then select the **CW** tab.
 
 ### Enable the Keyer
 

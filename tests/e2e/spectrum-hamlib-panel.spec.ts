@@ -3,6 +3,7 @@ import { fileURLToPath } from 'url';
 import { test, expect } from '../fixtures/test.ts';
 import { startDummyRigctld, type DummyRigctld } from '../fixtures/rigctld-dummy.ts';
 import { sendSyntheticSpectrumPacket } from '../fixtures/synthetic-udp.ts';
+import { openSettings, clickConnect, expectConnected, clickDisconnect, expectDisconnected } from './header-menu.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '../..');
@@ -42,7 +43,7 @@ test.describe('SpectrumHamlibPanel via synthetic UDP', () => {
     // Connect to the Dummy rig — the panel body only renders once `connected`
     // is true, and spectrumSupported (Dummy reports the SPECTRUM function)
     // only resolves after the capability probe on connect.
-    await page.getByTitle('Rigctld Settings').click();
+    await openSettings(page);
     await page
       .locator('div.space-y-1:has(label:text-is("Host Address")) input')
       .fill('127.0.0.1');
@@ -50,10 +51,8 @@ test.describe('SpectrumHamlibPanel via synthetic UDP', () => {
       .locator('div.space-y-1:has(label:text-is("Port")) input[type="number"]')
       .fill(String(dummy.port));
     await page.locator('button:has(svg.lucide-x)').click();
-    await page.getByRole('button', { name: 'Connect', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Disconnect', exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
+    await clickConnect(page);
+    await expectConnected(page, 10_000);
 
     // Enable the Hamlib UDP spectrum source and point it at the test-only
     // multicast group/port.
@@ -120,9 +119,7 @@ test.describe('SpectrumHamlibPanel via synthetic UDP', () => {
     // abrupt process kill while still "connected" reads as an unexpected
     // drop, triggering the server's 5s auto-reconnect loop against a port
     // that no longer exists and interfering with whichever spec runs next.
-    await page.getByRole('button', { name: 'Disconnect', exact: true }).click();
-    await expect(page.getByRole('button', { name: 'Connect', exact: true })).toBeVisible({
-      timeout: 5_000,
-    });
+    await clickDisconnect(page);
+    await expectDisconnected(page, 5_000);
   });
 });
