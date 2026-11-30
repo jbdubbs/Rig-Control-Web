@@ -844,8 +844,8 @@ export default function App() {
       >
         {/* Header / Connection */}
         {isHeaderCollapsed ? (
-          <header className="bg-panel rounded-xl border border-line shadow-2xl py-1 px-2 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 flex-shrink-0">
+          <header className="bg-panel rounded-xl border border-line shadow-2xl py-1 px-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+            <div className="flex items-center gap-1.5 justify-self-start">
               <img src="/rcw-r-64.png" className="w-5 h-5 flex-shrink-0" alt="" />
             </div>
             {headerNotice ? (
@@ -853,7 +853,7 @@ export default function App() {
                 role={headerNotice.action ? "alert" : undefined}
                 data-testid={headerNotice.testId}
                 className={cn(
-                  "flex-1 min-w-0 flex items-center justify-center gap-2 text-[10px] font-bold px-2 py-0.5 rounded border",
+                  "min-w-0 flex items-center justify-center gap-2 text-[10px] font-bold px-2 py-0.5 rounded border",
                   headerNotice.tone === 'red'
                     ? "bg-red-900/40 border-red-500/60 text-red-300"
                     : "bg-amber-900/40 border-amber-500/60 text-amber-300"
@@ -876,14 +876,14 @@ export default function App() {
               <div
                 data-testid="header-custom-text"
                 title={headerText}
-                className="flex-1 min-w-0 px-2 text-center text-[10px] font-bold text-muted"
+                className="min-w-0 px-2 text-center text-[10px] font-bold text-muted"
               >
                 <span className="block truncate">{headerText}</span>
               </div>
             ) : (
-              <div className="flex-1" />
+              <div />
             )}
-            <div className="flex items-center gap-1 flex-shrink-0">
+            <div className="flex items-center gap-1 justify-self-end">
               <HeaderMenu
                 variant="collapsed"
                 uiConnected={uiConnected}
@@ -912,28 +912,33 @@ export default function App() {
             </div>
           </header>
         ) : (
-          <header className="bg-panel rounded-xl border border-line shadow-2xl py-1.5 px-3 sm:p-4 flex items-center justify-between gap-2">
-            <div className="flex sm:hidden items-center gap-2 flex-shrink-0">
-              <span className="text-sm font-bold tracking-tight uppercase text-center">RigControl Web</span>
-            </div>
-            <div className="hidden sm:flex items-center gap-3 min-w-0">
-              <img src="/rcw-r-64.png" className="w-7 h-7 flex-shrink-0" alt="" />
-              <h1 className="text-xl font-bold tracking-tighter uppercase truncate">RigControl Web</h1>
+          <header className="bg-panel rounded-xl border border-line shadow-2xl py-1.5 px-3 sm:p-4 grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+            <div className="justify-self-start">
+              <div className="flex sm:hidden items-center gap-2">
+                <span className="text-sm font-bold tracking-tight uppercase text-center">RigControl Web</span>
+              </div>
+              <div className="hidden sm:flex items-center gap-3">
+                <img src="/rcw-r-64.png" className="w-7 h-7 flex-shrink-0" alt="" />
+                <h1 className="text-xl font-bold tracking-tighter uppercase">RigControl Web</h1>
+              </div>
             </div>
             {/* Admin-set radio name/location (#136). Notices render in their own bar below the expanded
                 header, so they don't cover this and it stays put (the collapsed header's notice does
-                take this slot, and hides it). The zero flex-basis means it only takes leftover width,
-                so it truncates before the title. */}
-            {headerText && (
+                take this slot, and hides it). The header is a 1fr/auto/1fr grid, so the text is centered
+                on the page rather than between the logo and the menu; the title and menu cells keep their
+                natural width, so it truncates before either. */}
+            {headerText ? (
               <div
                 data-testid="header-custom-text"
                 title={headerText}
-                className="flex-1 min-w-0 px-2 text-center text-xs sm:text-sm font-bold text-muted"
+                className="min-w-0 px-2 text-center text-xs sm:text-sm font-bold text-muted"
               >
                 <span className="block truncate">{headerText}</span>
               </div>
+            ) : (
+              <div />
             )}
-            <div className="flex items-center gap-2 sm:gap-4 flex-shrink-0">
+            <div className="flex items-center gap-2 sm:gap-4 justify-self-end">
               <HeaderMenu
                 variant="expanded"
                 uiConnected={uiConnected}

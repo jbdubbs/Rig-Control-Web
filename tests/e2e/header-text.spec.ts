@@ -79,6 +79,29 @@ test.describe('Header custom text (#136)', () => {
     }
   });
 
+  test('is centered on the page, not between the logo and the menu, in both header states', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/');
+    const centerOffset = async () => {
+      const header = await page.locator('header').first().boundingBox();
+      const text = await page.getByTestId('header-custom-text').boundingBox();
+      return (text!.x + text!.width / 2) - (header!.x + header!.width / 2);
+    };
+    try {
+      await setHeaderText(page, 'Hartford, CT');
+      await expect(page.getByTestId('header-custom-text')).toBeVisible();
+      // The logo cluster is much wider than the menu cluster, so a flex-1 slot between them sits well off-center.
+      expect(Math.abs(await centerOffset())).toBeLessThan(1.5);
+
+      await page.getByTitle('Collapse header').click();
+      await expect(page.getByTestId('header-custom-text')).toBeVisible();
+      expect(Math.abs(await centerOffset())).toBeLessThan(1.5);
+      await page.getByTitle('Expand header').click();
+    } finally {
+      await clearHeaderText(page);
+    }
+  });
+
   test('stays on one line with an ellipsis when it does not fit', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 800 });
     await page.goto('/');
