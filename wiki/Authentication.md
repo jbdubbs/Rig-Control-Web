@@ -117,6 +117,10 @@ Shows the application version, server uptime, Node.js version, and TLS certifica
 
 The Danger Zone's **Change Server Port** moves the HTTPS server off the default 3000 (range 1024-65535). The server re-binds immediately, saves the choice to `server-config.json` in its data directory, and drops existing connections. The Electron app follows to the new port automatically. Browsers treat the new port as a new site: reload at the new address, accept the certificate warning again, and sign in again (saved layouts are stored per address). The TLS certificate needs no change since it covers IPs, not ports. You must open the new port in your firewall (the Windows installer only adds a rule for 3000) and, for Docker with `-p` mappings, update the mapping. If the `RCW_PORT` environment variable is set it takes precedence and the control is locked.
 
+### Header Text
+
+Shows a short line of text (up to 50 characters, for example the radio name and location) in the middle of the app header for **every** user. Type it in the **Header Text** section and click **Apply**; leave it empty to remove it. It stays on one line and is cut off with an ellipsis if it does not fit. In the collapsed header a status notice (such as an SWR trip or a powered-down radio) temporarily takes its place, and the text returns when the notice clears. Control and invisible characters are stripped.
+
 ### Factory Reset
 
 Deletes the user database (`users.json`) and rotates the JWT secret (`auth.json`). All currently connected sessions are kicked immediately (including yours). The server re-creates the default `ADMIN / admin` account. You must type `RESET` in the confirmation field and click **Factory Reset** to proceed.

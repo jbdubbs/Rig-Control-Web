@@ -270,6 +270,20 @@ The **RF Level** slider controls the radio's receiver RF gain, separate from tra
 
 ---
 
+## Customizing the Controls and RF Levels Panels
+
+The **Controls** and **RF Levels** panels each have a small gear icon in their header (on the phone layout there is one gear for both). It opens a checklist of the buttons or sliders the panel can show, so you can hide ones you never use and add ones your radio supports but the app does not show by default. **Reset to defaults** restores the original set.
+
+- **Built-in items** (Power, PTT, Tune, ATT, P.AMP, NB, ANF, AGC, DNR, and the RF Power, RF Level, DNR Level and NB Level sliders) are always listed and shown by default.
+- **Extra items** are listed only if your radio's Hamlib driver reports them, and are hidden by default. Buttons: VOX, PROC, MON, QSK, NB2, MN, APF, Lock, RIT, XIT, TONE, TSQL. Sliders: Mic Gain, Processor, Monitor Gain, VOX Gain, VOX Delay, Anti-VOX, AF Gain, Squelch, IF Shift, Notch Frequency, CW Pitch, Keyer Speed, Break-in Delay, RIT and XIT offsets (with a Zero button), and a CTCSS tone picker. Which of these appear depends on the radio model, so a radio with fewer capabilities simply shows a shorter list.
+- Some buttons show their value on the button, for example `RIT +120 Hz` or `TONE 100.0`.
+- Your choices are saved **per user and per layout** (compact and phone separately) in this browser.
+- RigControl Web only reads the extra values from the radio while some connected client is showing them, so unused items add no polling load.
+
+> Hamlib does not expose every radio setting. For example, mic EQ is not available.
+
+---
+
 ## FT8 Decoder
 
 The **FT8 Decoder** panel decodes FT8 signals from the received audio, entirely in your browser (WebAssembly in a background worker — nothing extra runs on the server). It is intended as a quick way to see who is on the band, or to show off reception at a club event, before firing up a full FT8 setup such as WSJT-X. It is not a replacement for WSJT-X (see [WSJTX Integration](WSJTX-Integration)).

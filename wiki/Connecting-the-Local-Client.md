@@ -46,7 +46,7 @@ If `rigctld` was set to auto-start (because it was running when you last closed 
 
 ## If the Connection Fails
 
-If clicking Connect does not result in a green status dot:
+If connecting does not turn the header menu button green:
 
 1. Open the header **menu** (☰) → **Settings** and verify that `rigctld` is showing as **RUNNING**.
 2. Check that the **Host Address** and **Port** in the Client Side Settings match the **Listen Address** and **Server Port** in the Server Side Settings.

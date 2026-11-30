@@ -79,11 +79,11 @@ Click any column header to sort by that column. Clicking the same header again r
 
 ## Click-to-Tune
 
-Click any row in the spots table to instantly tune your radio to that frequency and set the correct mode.
+Click a spot's frequency in the spots table to instantly tune your radio to it and set the correct mode. (The Already Hunted checkbox never tunes the radio.)
 
 For SSB spots, the app automatically selects **USB** for frequencies above 10 MHz and **LSB** for frequencies at or below 10 MHz, following the standard band plan convention.
 
-> You must be connected to your rig (green status dot in the header) for click-to-tune to work. If you are not connected, the spot rows are grayed out with a tooltip reminding you to connect first.
+> You must be connected to your rig (the header menu button is green) for click-to-tune to work. If you are not connected, the frequency links are grayed out with a tooltip reminding you to connect first.
 
 ---
 
