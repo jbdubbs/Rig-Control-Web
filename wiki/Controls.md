@@ -308,7 +308,7 @@ The **Fast / Balanced / Deep** selector in the panel header trades CPU time for 
 
 On the phone layout, all of the controls above are available inside the collapsible **Quick Controls** panel. Tap the panel header to expand it. The large PTT button at the bottom of the screen is always visible regardless of whether Quick Controls is expanded.
 
-The header **hamburger menu** (shared with the compact layout) contains Connect/Disconnect, Settings, **Edit Layout**, Theme, UI Scale, **Sign out**, and, on the phone layout only, **Full Screen & Stay Awake**. Full Screen also requests a screen wake lock so the display does not sleep while you operate; it releases when you leave full screen. (iOS Safari has limited full-screen support, but the stay-awake part still works.)
+The header **hamburger menu** (shared with the compact layout) contains Connect/Disconnect, Settings, **Edit Layout**, Theme, UI Scale, **Sign out**, and, in the desktop app, **Full Screen** (a plain window full-screen toggle, the same as F11) and, on the phone layout only, **Full Screen & Stay Awake**. Full Screen also requests a screen wake lock so the display does not sleep while you operate; it releases when you leave full screen. (iOS Safari has limited full-screen support, but the stay-awake part still works.)
 
 When the CW keyer is enabled and the rig is in a CW mode, the PTT button at the bottom is automatically replaced by the dit/dah touch paddles described in the [CW Keyer](#cw-keyer) section above.
 

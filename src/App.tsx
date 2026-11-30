@@ -43,6 +43,7 @@ import { useSpectrum } from "./hooks/useSpectrum";
 import { useWsjtxBridge } from "./hooks/useWsjtxBridge";
 import { useConsoleCapture } from "./hooks/useConsoleCapture";
 import { useFullscreenWakeLock } from "./hooks/useFullscreenWakeLock";
+import { useWindowFullscreen } from "./hooks/useWindowFullscreen";
 import type { PanelType, PanelAddConfig } from "./types/layout";
 
 // Reconciles a stored backend-url against the page's current origin.
@@ -345,6 +346,7 @@ export default function App() {
   } = useAudio({ socket, cwDecodeEnabledRef, cwDecoderRef, ft8DecodeEnabledRef, ft8DecoderRef, waterfallActiveRef, authenticated: authState === "authenticated" });
 
   const { isActive: isFullscreenWakeLockActive, toggle: toggleFullscreenWakeLock } = useFullscreenWakeLock();
+  const { available: windowFullscreenAvailable, isFullscreen: isWindowFullscreen, toggle: toggleWindowFullscreen } = useWindowFullscreen();
 
   const {
     connected,
@@ -857,6 +859,8 @@ export default function App() {
                 onToggleEditMode={() => (isPhone ? setIsPhoneEditMode : setIsCompactEditMode)(v => !v)}
                 isFullscreenActive={isFullscreenWakeLockActive}
                 onToggleFullscreen={isPhone ? toggleFullscreenWakeLock : undefined}
+                isWindowFullscreen={isWindowFullscreen}
+                onToggleWindowFullscreen={!isPhone && windowFullscreenAvailable ? toggleWindowFullscreen : undefined}
                 theme={theme}
                 onToggleTheme={toggleTheme}
                 uiScale={uiScaleControls}
@@ -892,6 +896,8 @@ export default function App() {
                 onToggleEditMode={() => (isPhone ? setIsPhoneEditMode : setIsCompactEditMode)(v => !v)}
                 isFullscreenActive={isFullscreenWakeLockActive}
                 onToggleFullscreen={isPhone ? toggleFullscreenWakeLock : undefined}
+                isWindowFullscreen={isWindowFullscreen}
+                onToggleWindowFullscreen={!isPhone && windowFullscreenAvailable ? toggleWindowFullscreen : undefined}
                 theme={theme}
                 onToggleTheme={toggleTheme}
                 uiScale={uiScaleControls}

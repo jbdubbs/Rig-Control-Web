@@ -47,6 +47,9 @@ function saveWindowState(state: any) {
 }
 
 function persistWindowState(win: BrowserWindow): void {
+  // Full-screen bounds are the whole display, not the user's window size
+  // (issue #135); saving them would make the next launch open screen-sized.
+  if (win.isFullScreen()) return;
   const [width, height] = win.getSize();
   const [x, y] = win.getPosition();
   saveWindowState({ width, height, x, y });
@@ -224,7 +227,7 @@ async function createWindow() {
 
   ipcMain.on('resize-window', (event, { width, height }) => {
     const win = BrowserWindow.fromWebContents(event.sender);
-    if (win) {
+    if (win && !win.isFullScreen()) {
       // Use setContentSize to ensure the content fits exactly
       // We only want to resize if the new size is different
       const [currentWidth, currentHeight] = win.getContentSize();
@@ -236,6 +239,16 @@ async function createWindow() {
       }
     }
   });
+
+  // Header-menu full-screen button (issue #135). Native window fullscreen, the
+  // same state F11 toggles, so the renderer is told about every change rather
+  // than tracking its own flag.
+  // (The ipcMain handlers are registered once at module scope, below.)
+  const notifyFullscreen = () => {
+    if (!win.isDestroyed()) win.webContents.send('fullscreen-changed', win.isFullScreen());
+  };
+  win.on('enter-full-screen', notifyFullscreen);
+  win.on('leave-full-screen', notifyFullscreen);
 
   win.on('resize', () => persistWindowState(win));
 
@@ -271,6 +284,16 @@ async function createWindow() {
   // server.ts re-points the window itself via setElectronWindow() on a live change.
   win.loadURL(`https://localhost:${serverPort}`);
 }
+
+// Registered once at module scope (createWindow can run again, e.g. macOS
+// re-activate, and a second ipcMain.on would toggle twice).
+ipcMain.on('toggle-fullscreen', (event) => {
+  const w = BrowserWindow.fromWebContents(event.sender);
+  if (w) w.setFullScreen(!w.isFullScreen());
+});
+ipcMain.handle('get-fullscreen', (event) => {
+  return BrowserWindow.fromWebContents(event.sender)?.isFullScreen() ?? false;
+});
 
 // Registered once at module scope — ipcMain.handle throws if called twice
 // for the same channel, which createWindow() used to do on macOS

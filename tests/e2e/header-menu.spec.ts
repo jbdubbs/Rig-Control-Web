@@ -22,6 +22,8 @@ test.describe('Header menu', () => {
     await expect(page.getByTestId('ui-scale-value')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Rigctld Settings' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Full Screen & Stay Awake' })).toHaveCount(0);
+    // Issue #135: the plain window full-screen row is desktop-app only.
+    await expect(page.getByRole('button', { name: 'Full Screen', exact: true })).toHaveCount(0);
   });
 
   test('Edit Layout in the menu toggles the compact layout editor', async ({ page }) => {

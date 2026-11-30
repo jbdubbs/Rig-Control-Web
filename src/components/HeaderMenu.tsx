@@ -14,6 +14,10 @@ export interface HeaderMenuProps {
   isFullscreenActive?: boolean;
   // Phone-only (wake lock): the row is hidden when omitted.
   onToggleFullscreen?: () => void;
+  // Desktop app only (issue #135): native window full screen, no wake lock.
+  // The row is hidden when omitted.
+  isWindowFullscreen?: boolean;
+  onToggleWindowFullscreen?: () => void;
   theme: "dark" | "light";
   onToggleTheme: () => void;
   uiScale: UiScaleControlProps;
@@ -36,6 +40,8 @@ function HeaderMenu({
   onToggleEditMode,
   isFullscreenActive,
   onToggleFullscreen,
+  isWindowFullscreen,
+  onToggleWindowFullscreen,
   theme,
   onToggleTheme,
   uiScale,
@@ -121,6 +127,15 @@ function HeaderMenu({
             >
               {isFullscreenActive ? <Minimize size={16} /> : <Maximize size={16} />}
               {isFullscreenActive ? "Exit Full Screen" : "Full Screen & Stay Awake"}
+            </button>
+          )}
+          {onToggleWindowFullscreen && (
+            <button
+              onClick={() => { setIsOpen(false); onToggleWindowFullscreen(); }}
+              className={rowClass(!!isWindowFullscreen)}
+            >
+              {isWindowFullscreen ? <Minimize size={16} /> : <Maximize size={16} />}
+              {isWindowFullscreen ? "Exit Full Screen" : "Full Screen"}
             </button>
           )}
           <button
