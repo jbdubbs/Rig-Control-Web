@@ -50,6 +50,12 @@ export function parseLatestRelease(json: unknown): UpdateInfo | null {
   return { latestVersion: (tag_name as string).trim().replace(/^v/i, ""), url: html_url };
 }
 
+/** Ms until a manual check may run again; 0 when one may run now. */
+export function manualCheckWaitMs(ctx: ServerContext, now = Date.now()): number {
+  if (!ctx.updateLastChecked) return 0;
+  return Math.max(0, ctx.updateLastChecked + manualCheckMinGapMs() - now);
+}
+
 export interface UpdateInfoPayload {
   enabled: boolean;
   currentVersion: string;
@@ -58,6 +64,8 @@ export interface UpdateInfoPayload {
   url: string | null;
   checkedAt: number | null;
   error: string | null;
+  /** Set only on a "Check now" reply that was throttled: ms until the next check is allowed. */
+  throttledForMs?: number;
 }
 
 export function buildUpdateInfoPayload(ctx: ServerContext): UpdateInfoPayload {

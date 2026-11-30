@@ -11,6 +11,8 @@ export interface UpdateInfo {
   url: string | null;
   checkedAt: number | null;
   error: string | null;
+  /** Present only on a throttled "Check now" reply: ms until another check is allowed. */
+  throttledForMs?: number;
 }
 
 export const UPDATE_DISMISSED_KEY = "update-dismissed-version";

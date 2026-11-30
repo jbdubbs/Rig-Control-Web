@@ -13,7 +13,7 @@ import {
   buildUpdateInfoPayload,
   checkForUpdate,
   setUpdateChecksEnabled,
-  manualCheckMinGapMs,
+  manualCheckWaitMs,
 } from "./updateCheck.ts";
 import type {
   AuthenticatedSocket,
@@ -788,8 +788,14 @@ export function registerAdminHandlers(
 
   socket.on("admin:check-for-updates", withErrorGuard(socket, "admin:op-result", () => {
     requireAdmin(socket, ctx, () => {
-      // Throttled: inside the gap, just replay the last result rather than hitting GitHub again.
-      if (!ctx.updateChecksEnabled || Date.now() - ctx.updateLastChecked < manualCheckMinGapMs()) {
+      // Throttled: inside the gap, replay the last result (tagged so the UI can say so) instead of
+      // hitting GitHub again.
+      const waitMs = manualCheckWaitMs(ctx);
+      if (ctx.updateChecksEnabled && waitMs > 0) {
+        socket.emit("admin:update-info", { ...buildUpdateInfoPayload(ctx), throttledForMs: waitMs });
+        return;
+      }
+      if (!ctx.updateChecksEnabled) {
         socket.emit("admin:update-info", buildUpdateInfoPayload(ctx));
         return;
       }

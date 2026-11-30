@@ -9,6 +9,7 @@ import { loadSettings, saveSettings } from './settings.ts';
 import {
   checkForUpdate,
   isNewerVersion,
+  manualCheckWaitMs,
   parseLatestRelease,
   parseVersion,
   setUpdateChecksEnabled,
@@ -154,6 +155,27 @@ describe('checkForUpdate (#139)', () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
     await expect(checkForUpdate(ctx)).resolves.toBeUndefined();
     expect(ctx.updateCheckError).toBe('offline');
+  });
+});
+
+describe('manualCheckWaitMs (#139)', () => {
+  afterEach(() => { delete process.env.RCW_UPDATE_CHECK_MIN_GAP_MS; });
+
+  it('is 0 before any check has run', () => {
+    expect(manualCheckWaitMs(makeCtx().ctx)).toBe(0);
+  });
+  it('counts down the 60 s gap since the last check', () => {
+    const { ctx } = makeCtx();
+    ctx.updateLastChecked = 1_000_000;
+    expect(manualCheckWaitMs(ctx, 1_000_000 + 20_000)).toBe(40_000);
+    expect(manualCheckWaitMs(ctx, 1_000_000 + 60_000)).toBe(0);
+    expect(manualCheckWaitMs(ctx, 1_000_000 + 90_000)).toBe(0);
+  });
+  it('honors the RCW_UPDATE_CHECK_MIN_GAP_MS override', () => {
+    process.env.RCW_UPDATE_CHECK_MIN_GAP_MS = '0';
+    const { ctx } = makeCtx();
+    ctx.updateLastChecked = 1_000_000;
+    expect(manualCheckWaitMs(ctx, 1_000_001)).toBe(0);
   });
 });
 

@@ -103,6 +103,8 @@ export default function AdminTab({ socket, callsign }: Props) {
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const checkingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [throttleNote, setThrottleNote] = useState("");
+  const throttleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [opError, setOpError] = useState("");
   const [opSuccess, setOpSuccess] = useState("");
   // Guards every privileged/destructive mutation button below against a rapid double-click
@@ -178,6 +180,13 @@ export default function AdminTab({ socket, callsign }: Props) {
     const onSystemInfo = (info: SystemInfo) => setSystemInfo(info);
     const onUpdateInfo = (info: UpdateInfo) => {
       setUpdateInfo(info);
+      if (throttleTimerRef.current) { clearTimeout(throttleTimerRef.current); throttleTimerRef.current = null; }
+      if (info.throttledForMs && info.throttledForMs > 0) {
+        setThrottleNote(`Checked recently. Try again in ${Math.ceil(info.throttledForMs / 1000)} s.`);
+        throttleTimerRef.current = setTimeout(() => setThrottleNote(""), info.throttledForMs);
+      } else {
+        setThrottleNote("");
+      }
       if (checkingTimerRef.current) { clearTimeout(checkingTimerRef.current); checkingTimerRef.current = null; }
       setCheckingUpdate(false);
     };
@@ -204,6 +213,7 @@ export default function AdminTab({ socket, callsign }: Props) {
       clearInterval(sessionInterval);
       if (opPendingTimerRef.current) clearTimeout(opPendingTimerRef.current);
       if (checkingTimerRef.current) clearTimeout(checkingTimerRef.current);
+      if (throttleTimerRef.current) clearTimeout(throttleTimerRef.current);
       socket.off("admin:users-list", onUsers);
       socket.off("admin:sessions-list", onSessions);
       socket.off("admin:lockouts-list", onLockouts);
@@ -256,6 +266,7 @@ export default function AdminTab({ socket, callsign }: Props) {
 
   const handleCheckNow = () => {
     if (checkingUpdate) return;
+    setThrottleNote("");
     setCheckingUpdate(true);
     // The server always answers with admin:update-info; this is only a fallback if it never does.
     if (checkingTimerRef.current) clearTimeout(checkingTimerRef.current);
@@ -640,6 +651,9 @@ export default function AdminTab({ socket, callsign }: Props) {
             >
               {checkingUpdate ? "Checking…" : "Check now"}
             </button>
+            {throttleNote && (
+              <span className="text-faint-2" data-testid="admin-update-throttled">{throttleNote}</span>
+            )}
           </div>
         </div>
         <label className="flex items-start gap-2 text-xs text-muted cursor-pointer">

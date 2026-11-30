@@ -264,4 +264,27 @@ describe('AdminTab software updates (#139)', () => {
     expect((screen.getByTestId('admin-update-disable') as HTMLInputElement).checked).toBe(true);
     expect((screen.getByTestId('admin-update-check-now') as HTMLButtonElement).disabled).toBe(true);
   });
+
+  it('tells the admin when Check now was throttled, and re-enables the button', () => {
+    const socket = makeFakeSocket();
+    render(<AdminTab socket={socket} callsign="ADMIN" />);
+    act(() => socket.__emitServerEvent('admin:update-info', info({ checkedAt: 1 })));
+    const btn = screen.getByTestId('admin-update-check-now') as HTMLButtonElement;
+    fireEvent.click(btn);
+    expect(screen.queryByTestId('admin-update-throttled')).toBeNull();
+    act(() => socket.__emitServerEvent('admin:update-info', info({ checkedAt: 1, throttledForMs: 42_300 })));
+    expect(screen.getByTestId('admin-update-throttled').textContent).toBe('Checked recently. Try again in 43 s.');
+    expect(btn.disabled).toBe(false);
+  });
+
+  it('clears the throttle message on the next real result or click', () => {
+    const socket = makeFakeSocket();
+    render(<AdminTab socket={socket} callsign="ADMIN" />);
+    act(() => socket.__emitServerEvent('admin:update-info', info({ checkedAt: 1, throttledForMs: 5_000 })));
+    expect(screen.getByTestId('admin-update-throttled')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('admin-update-check-now'));
+    expect(screen.queryByTestId('admin-update-throttled')).toBeNull();
+    act(() => socket.__emitServerEvent('admin:update-info', info({ checkedAt: 2 })));
+    expect(screen.queryByTestId('admin-update-throttled')).toBeNull();
+  });
 });
