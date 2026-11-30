@@ -106,4 +106,47 @@ test.describe('DX Cluster spots panel via synthetic telnet feed', () => {
     await clickDisconnect(page);
     await expectDisconnected(page, 5_000);
   });
+
+  // "Already Hunted" checkbox (#138). DX marks are per DX call and band: the same call on another
+  // band is a separate contact. Cluster lines carry no mode or reference, so only the UTC day resets.
+  test('Already Hunted mark is per call and band, and persists across a reload', async ({ page }) => {
+    await page.addInitScript((cfg) => {
+      localStorage.setItem('ADMIN:grid-layout-v1', JSON.stringify(cfg));
+    }, {
+      compact: {
+        ...DEFAULT_COMPACT_LAYOUT,
+        items: [{ i: 'spots_dx', x: 0, y: 0, w: 1, h: 1, minW: 1, minH: 1, panelType: 'spots_dx' }],
+      },
+      phone: { cols: 1, rows: 1, items: [] },
+    });
+    await page.goto('/');
+
+    await page.getByTitle('Spot settings').click();
+    await page.locator('div.space-y-1:has(label:text-is("Cluster Host")) input').fill('127.0.0.1');
+    await page.locator('div.space-y-1:has(label:text-is("Port")) input').fill(String(cluster.port));
+    await page.locator('div.space-y-1:has(label:text-is("Login Callsign")) input').fill('N0CALL');
+    // setChecked, not click: the previous test leaves the server-side cluster enabled, so a click
+    // would turn it off.
+    await page.locator('label:has-text("Enable DX Cluster") input[type="checkbox"]').setChecked(true);
+    await page.locator('button:has(svg.lucide-x)').click();
+
+    const hhmm = utcHHMM();
+    await expect(async () => {
+      cluster.sendLine(`DX de W3LPL:     14025.0  JA1ABC       CQ CQ NA                    ${hhmm}Z`);
+      cluster.sendLine(`DX de W3LPL:      7025.0  JA1ABC       CQ CQ NA                    ${hhmm}Z`);
+      await expect(page.locator('tr', { hasText: '14.025' })).toBeVisible({ timeout: 2000 });
+      await expect(page.locator('tr', { hasText: '7.025' })).toBeVisible({ timeout: 2000 });
+    }).toPass({ timeout: 20_000 });
+
+    const box20 = page.getByTestId('hunted-checkbox-dx-JA1ABC|20M').first();
+    const box40 = page.getByTestId('hunted-checkbox-dx-JA1ABC|40M').first();
+    await box20.check();
+    await expect(box20).toBeChecked();
+    await expect(box40).not.toBeChecked();
+
+    // The mark survives a reload; the cluster replays its buffered spots to the new socket.
+    await page.reload();
+    await expect(page.getByTestId('hunted-checkbox-dx-JA1ABC|20M').first()).toBeChecked({ timeout: 10_000 });
+    await expect(page.getByTestId('hunted-checkbox-dx-JA1ABC|40M').first()).not.toBeChecked();
+  });
 });

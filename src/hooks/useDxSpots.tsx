@@ -4,6 +4,9 @@ import { cn } from "../utils";
 import { POTA_BANDS } from "../constants";
 import { usePersistedCollapsed } from "./usePersistedCollapsed";
 import { inferTuneMode } from "./usePotaSpots";
+import { useHuntedSpots } from "./useHuntedSpots";
+import { HuntedCheckbox, HuntedHeaderCell } from "../components/HuntedCheckbox";
+import { bandOfKhz, type HuntedCurrent } from "../utils/huntedSpots";
 import type { DxSpot, RigStatus } from "../types";
 
 interface UseDxSpotsOptions {
@@ -37,6 +40,14 @@ function sameStringSet(a: string[], b: string[]): boolean {
   const setA = new Set(a);
   return b.every(x => setA.has(x));
 }
+
+// "Already Hunted" (#138) for DX. The list is not deduped (one row per cluster line), so a mark is
+// per DX call and band: the same call on another band is a different contact and needs its own
+// mark. Cluster lines carry no mode or reference, so only the UTC day can reset a mark.
+export const dxHunted = {
+  stationKey: (s: DxSpot) => `${s.dxCall}|${bandOfKhz(s.frequency)}`,
+  current: (): HuntedCurrent => ({ band: '', mode: '', ref: '' }),
+};
 
 function detectModeKeyword(comment: string): 'SSB' | 'CW' | 'FT8' | 'FT4' | undefined {
   const upper = comment.toUpperCase();
@@ -229,6 +240,12 @@ export function useDxSpots({
     return [...pinned, ...all];
   }, [sortedDxSpots, matchedDxSpotIds]);
 
+  const dxCurrentByKey = useMemo(
+    () => new Map(filteredDxSpots.map(s => [dxHunted.stationKey(s), dxHunted.current()] as const)),
+    [filteredDxSpots],
+  );
+  const dxMarks = useHuntedSpots(ns, "hunted-dx", callsign, dxCurrentByKey);
+
   // ── Handlers ──────────────────────────────────────────────────────────────
   const formatDxSpotAge = (spotTimeMs: number): string => {
     const diff = Math.floor((Date.now() - spotTimeMs) / 60000);
@@ -263,6 +280,7 @@ export function useDxSpots({
     <table className="w-full text-[0.625rem] font-mono border-collapse table-auto">
       <thead>
         <tr className="bg-app">
+          <HuntedHeaderCell />
           {([
             { key: 'dxCall', label: 'DX', width: '' },
             { key: 'frequency', label: 'Frequency', width: '' },
@@ -286,19 +304,19 @@ export function useDxSpots({
       <tbody>
         {!dxClusterEnabled ? (
           <tr>
-            <td colSpan={5} className="px-2 py-4 text-center text-faint italic">
+            <td colSpan={6} className="px-2 py-4 text-center text-faint italic">
               DX Cluster disabled — enable it in Spot Settings...
             </td>
           </tr>
         ) : !dxConnected ? (
           <tr>
-            <td colSpan={5} className="px-2 py-4 text-center text-faint italic">
+            <td colSpan={6} className="px-2 py-4 text-center text-faint italic">
               {dxError ? `DX Cluster error: ${dxError}` : 'Connecting to DX Cluster...'}
             </td>
           </tr>
         ) : displayedDxSpots.length === 0 ? (
           <tr>
-            <td colSpan={5} className="px-2 py-4 text-center text-faint italic">
+            <td colSpan={6} className="px-2 py-4 text-center text-faint italic">
               No DX spots in the last {dxMaxAge} min...
             </td>
           </tr>
@@ -307,7 +325,7 @@ export function useDxSpots({
             <React.Fragment key={isPinned ? `pinned-${spot.id}` : spot.id}>
               {!isPinned && index > 0 && displayedDxSpots[index - 1].isPinned && (
                 <tr>
-                  <td colSpan={5} className="px-2 py-1 text-center text-[0.5rem] uppercase tracking-widest text-faint border-t-2 border-line">
+                  <td colSpan={6} className="px-2 py-1 text-center text-[0.5rem] uppercase tracking-widest text-faint border-t-2 border-line">
                     — on frequency —
                   </td>
                 </tr>
@@ -316,8 +334,16 @@ export function useDxSpots({
                 "border-b border-line/40 transition-colors",
                 matchedDxSpotIds.has(spot.id)
                   ? "bg-red-500/10 hover:bg-red-500/20"
-                  : "hover:bg-ink/5"
+                  : "hover:bg-ink/5",
+                dxMarks.isHunted(dxHunted.stationKey(spot), dxHunted.current()) && "opacity-50"
               )}>
+                <HuntedCheckbox
+                  checked={dxMarks.isHunted(dxHunted.stationKey(spot), dxHunted.current())}
+                  onToggle={() => dxMarks.toggle(dxHunted.stationKey(spot), dxHunted.current())}
+                  station={spot.dxCall}
+                  testId={`hunted-checkbox-dx-${dxHunted.stationKey(spot)}`}
+                  accent="accent-rose-500"
+                />
                 <td className="px-2 py-1 text-rose-400 whitespace-nowrap">{spot.dxCall}</td>
                 <td className="px-2 py-1 whitespace-nowrap">
                   <button

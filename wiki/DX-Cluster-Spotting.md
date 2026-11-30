@@ -68,6 +68,7 @@ Callsign and keyword filters are combined with **AND** (a spot must satisfy both
 
 | Column | What it shows |
 |--------|--------------|
+| **✓** | The "Already Hunted" checkbox (see below) |
 | **DX** | The callsign of the station being spotted |
 | **Frequency** | The frequency in MHz — click to tune |
 | **Spotter** | The callsign of the station that posted the spot |
@@ -75,6 +76,10 @@ Callsign and keyword filters are combined with **AND** (a spot must satisfy both
 | **Age** | How long ago this spot was posted |
 
 Click any column header to sort by it; click again to reverse, a third click returns to arrival order.
+
+### Already Hunted
+
+Tick the checkbox in the first column to mark a station you have already worked. The row is dimmed but stays where it is. A mark is for one DX callsign **on one band**, so the same station spotted on another band still needs its own mark, and every mark clears at the UTC day change. Cluster spots carry no mode or reference, so those cannot reset a mark. Marks are stored in your browser, per login callsign, and are not shared with other users or devices.
 
 ---
 

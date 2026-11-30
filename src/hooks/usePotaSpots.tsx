@@ -3,6 +3,9 @@ import { Socket } from "socket.io-client";
 import { cn } from "../utils";
 import { POTA_BANDS } from "../constants";
 import { usePersistedCollapsed } from "./usePersistedCollapsed";
+import { useHuntedSpots } from "./useHuntedSpots";
+import { HuntedCheckbox, HuntedHeaderCell } from "../components/HuntedCheckbox";
+import { bandOfKhz, type HuntedCurrent } from "../utils/huntedSpots";
 import type { PotaSpot, SotaSpot, WwffSpot, RigStatus } from "../types";
 
 interface UsePotaSpotsOptions {
@@ -70,6 +73,22 @@ export const wwffAccessors: SpotAccessors<WwffSpot> = {
   idOf: (s) => s.id,
   freqKhz: (s) => s.frequency_khz,
   modeOf: (s) => s.mode,
+};
+
+// What an "Already Hunted" mark (#138) is tied to, per spot type: the station is marked for one
+// UTC day, band, mode and park/summit/reference, and the mark clears when any of them changes.
+// The station key is the same activator callsign the dedup step already collapses rows by.
+export const potaHunted = {
+  stationKey: (s: PotaSpot) => s.activator,
+  current: (s: PotaSpot): HuntedCurrent => ({ band: bandOfKhz(potaAccessors.freqKhz(s)), mode: s.mode, ref: s.reference }),
+};
+export const sotaHunted = {
+  stationKey: (s: SotaSpot) => s.activatorCallsign,
+  current: (s: SotaSpot): HuntedCurrent => ({ band: bandOfKhz(sotaAccessors.freqKhz(s)), mode: s.mode, ref: `${s.associationCode}/${s.summitCode}` }),
+};
+export const wwffHunted = {
+  stationKey: (s: WwffSpot) => s.activator,
+  current: (s: WwffSpot): HuntedCurrent => ({ band: bandOfKhz(wwffAccessors.freqKhz(s)), mode: s.mode, ref: s.reference }),
 };
 
 // Pure — exported for unit testing. Dedupes by keeping only the most recent spot per
@@ -414,11 +433,29 @@ export function usePotaSpots({
     socket?.emit('tune-to-spot', { freqHz, mode, modeChanged });
   };
 
+  // ── Already Hunted marks (#138) ───────────────────────────────────────────
+  const potaCurrentByKey = useMemo(
+    () => new Map(pota.filteredSpots.map(s => [potaHunted.stationKey(s), potaHunted.current(s)] as const)),
+    [pota.filteredSpots],
+  );
+  const sotaCurrentByKey = useMemo(
+    () => new Map(sota.filteredSpots.map(s => [sotaHunted.stationKey(s), sotaHunted.current(s)] as const)),
+    [sota.filteredSpots],
+  );
+  const wwffCurrentByKey = useMemo(
+    () => new Map(wwff.filteredSpots.map(s => [wwffHunted.stationKey(s), wwffHunted.current(s)] as const)),
+    [wwff.filteredSpots],
+  );
+  const potaMarks = useHuntedSpots(ns, "hunted-pota", callsign, potaCurrentByKey);
+  const sotaMarks = useHuntedSpots(ns, "hunted-sota", callsign, sotaCurrentByKey);
+  const wwffMarks = useHuntedSpots(ns, "hunted-wwff", callsign, wwffCurrentByKey);
+
   // ── Render functions ──────────────────────────────────────────────────────
   const renderSpotsTable = (showFullLocation: boolean) => (
     <table className="w-full text-[0.625rem] font-mono border-collapse table-auto">
       <thead>
         <tr className="bg-app">
+          <HuntedHeaderCell />
           {([
             { key: 'activator', label: 'Activator', width: '' },
             { key: 'frequency', label: 'Frequency', width: '' },
@@ -442,7 +479,7 @@ export function usePotaSpots({
       <tbody>
         {pota.displayedSpots.length === 0 ? (
           <tr>
-            <td colSpan={5} className="px-2 py-4 text-center text-faint italic">
+            <td colSpan={6} className="px-2 py-4 text-center text-faint italic">
               No POTA spots in the last {pota.maxAge} min...
             </td>
           </tr>
@@ -451,7 +488,7 @@ export function usePotaSpots({
             <React.Fragment key={isPinned ? `pinned-${spot.spotId}` : String(spot.spotId)}>
               {!isPinned && index > 0 && pota.displayedSpots[index - 1].isPinned && (
                 <tr>
-                  <td colSpan={5} className="px-2 py-1 text-center text-[0.5rem] uppercase tracking-widest text-faint border-t-2 border-line">
+                  <td colSpan={6} className="px-2 py-1 text-center text-[0.5rem] uppercase tracking-widest text-faint border-t-2 border-line">
                     — on frequency —
                   </td>
                 </tr>
@@ -460,8 +497,16 @@ export function usePotaSpots({
                 "border-b border-line/40 transition-colors",
                 pota.matchedSpotIds.has(spot.spotId)
                   ? "bg-red-500/10 hover:bg-red-500/20"
-                  : "hover:bg-ink/5"
+                  : "hover:bg-ink/5",
+                potaMarks.isHunted(potaHunted.stationKey(spot), potaHunted.current(spot)) && "opacity-50"
               )}>
+                <HuntedCheckbox
+                  checked={potaMarks.isHunted(potaHunted.stationKey(spot), potaHunted.current(spot))}
+                  onToggle={() => potaMarks.toggle(potaHunted.stationKey(spot), potaHunted.current(spot))}
+                  station={potaHunted.stationKey(spot)}
+                  testId={`hunted-checkbox-pota-${potaHunted.stationKey(spot)}`}
+                  accent="accent-emerald-500"
+                />
                 <td className="px-2 py-1 text-emerald-400 whitespace-nowrap">{spot.activator}</td>
                 <td className="px-2 py-1 whitespace-nowrap">
                   <button
@@ -492,6 +537,7 @@ export function usePotaSpots({
     <table className="w-full text-[0.625rem] font-mono border-collapse table-auto">
       <thead>
         <tr className="bg-app">
+          <HuntedHeaderCell />
           {([
             { key: 'activatorCallsign', label: 'Activator', width: '' },
             { key: 'frequency', label: 'Frequency', width: '' },
@@ -515,7 +561,7 @@ export function usePotaSpots({
       <tbody>
         {sota.displayedSpots.length === 0 ? (
           <tr>
-            <td colSpan={5} className="px-2 py-4 text-center text-faint italic">
+            <td colSpan={6} className="px-2 py-4 text-center text-faint italic">
               No SOTA spots in the last {sota.maxAge} min...
             </td>
           </tr>
@@ -524,7 +570,7 @@ export function usePotaSpots({
             <React.Fragment key={isPinned ? `pinned-${spot.id}` : String(spot.id)}>
               {!isPinned && index > 0 && sota.displayedSpots[index - 1].isPinned && (
                 <tr>
-                  <td colSpan={5} className="px-2 py-1 text-center text-[0.5rem] uppercase tracking-widest text-faint border-t-2 border-line">
+                  <td colSpan={6} className="px-2 py-1 text-center text-[0.5rem] uppercase tracking-widest text-faint border-t-2 border-line">
                     — on frequency —
                   </td>
                 </tr>
@@ -533,8 +579,16 @@ export function usePotaSpots({
                 "border-b border-line/40 transition-colors",
                 sota.matchedSpotIds.has(spot.id)
                   ? "bg-red-500/10 hover:bg-red-500/20"
-                  : "hover:bg-ink/5"
+                  : "hover:bg-ink/5",
+                sotaMarks.isHunted(sotaHunted.stationKey(spot), sotaHunted.current(spot)) && "opacity-50"
               )}>
+                <HuntedCheckbox
+                  checked={sotaMarks.isHunted(sotaHunted.stationKey(spot), sotaHunted.current(spot))}
+                  onToggle={() => sotaMarks.toggle(sotaHunted.stationKey(spot), sotaHunted.current(spot))}
+                  station={sotaHunted.stationKey(spot)}
+                  testId={`hunted-checkbox-sota-${sotaHunted.stationKey(spot)}`}
+                  accent="accent-amber-500"
+                />
                 <td className="px-2 py-1 text-amber-400 whitespace-nowrap">{spot.activatorCallsign}</td>
                 <td className="px-2 py-1 whitespace-nowrap">
                   <button
@@ -561,6 +615,7 @@ export function usePotaSpots({
     <table className="w-full text-[0.625rem] font-mono border-collapse table-auto">
       <thead>
         <tr className="bg-app">
+          <HuntedHeaderCell />
           {([
             { key: 'activator', label: 'Activator', width: '' },
             { key: 'frequency_khz', label: 'Frequency', width: '' },
@@ -584,7 +639,7 @@ export function usePotaSpots({
       <tbody>
         {wwff.displayedSpots.length === 0 ? (
           <tr>
-            <td colSpan={5} className="px-2 py-4 text-center text-faint italic">
+            <td colSpan={6} className="px-2 py-4 text-center text-faint italic">
               No WWFF spots in the last {wwff.maxAge} min...
             </td>
           </tr>
@@ -593,7 +648,7 @@ export function usePotaSpots({
             <React.Fragment key={isPinned ? `pinned-${spot.id}` : String(spot.id)}>
               {!isPinned && index > 0 && wwff.displayedSpots[index - 1].isPinned && (
                 <tr>
-                  <td colSpan={5} className="px-2 py-1 text-center text-[0.5rem] uppercase tracking-widest text-faint border-t-2 border-line">
+                  <td colSpan={6} className="px-2 py-1 text-center text-[0.5rem] uppercase tracking-widest text-faint border-t-2 border-line">
                     — on frequency —
                   </td>
                 </tr>
@@ -602,8 +657,16 @@ export function usePotaSpots({
                 "border-b border-line/40 transition-colors",
                 wwff.matchedSpotIds.has(spot.id)
                   ? "bg-red-500/10 hover:bg-red-500/20"
-                  : "hover:bg-ink/5"
+                  : "hover:bg-ink/5",
+                wwffMarks.isHunted(wwffHunted.stationKey(spot), wwffHunted.current(spot)) && "opacity-50"
               )}>
+                <HuntedCheckbox
+                  checked={wwffMarks.isHunted(wwffHunted.stationKey(spot), wwffHunted.current(spot))}
+                  onToggle={() => wwffMarks.toggle(wwffHunted.stationKey(spot), wwffHunted.current(spot))}
+                  station={wwffHunted.stationKey(spot)}
+                  testId={`hunted-checkbox-wwff-${wwffHunted.stationKey(spot)}`}
+                  accent="accent-sky-500"
+                />
                 <td className="px-2 py-1 text-sky-400 whitespace-nowrap">{spot.activator}</td>
                 <td className="px-2 py-1 whitespace-nowrap">
                   <button

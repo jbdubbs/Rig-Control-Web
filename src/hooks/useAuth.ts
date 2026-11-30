@@ -193,6 +193,11 @@ export function useAuth(socket: Socket | null): UseAuthReturn {
 export const NAMESPACED_KEYS = [
   "grid-layout-v1",
   "spots-combo-tab",
+  // "Already Hunted" spot marks (useHuntedSpots.ts)
+  "hunted-pota",
+  "hunted-sota",
+  "hunted-wwff",
+  "hunted-dx",
   MUFMAP_STORAGE_KEY,
 
   // Panel collapse state (usePanelState.ts / usePotaSpots.tsx), current keys

@@ -1,5 +1,5 @@
 import { test, expect } from '../fixtures/test.ts';
-import { routeSpots } from '../fixtures/spot-fixtures.ts';
+import { routeSpots, POTA_FIXTURE, SOTA_FIXTURE, WWFF_FIXTURE } from '../fixtures/spot-fixtures.ts';
 import { DEFAULT_PHONE_LAYOUT } from '../../src/hooks/useLayoutConfig.ts';
 
 // spots_pota/spots_sota/spots_wwff (the individual per-source panels, as
@@ -107,4 +107,76 @@ test.describe('Individual Spots panels with mocked feeds', () => {
 
     await expect(page.getByText(/No WWFF spots in the last \d+ min/)).toBeVisible();
   });
+
+  // "Already Hunted" checkbox (#138). The mark is keyed by station and holds only while the
+  // band, mode and park/summit/reference are unchanged (and for the UTC day).
+  const huntedCases = [
+    {
+      panel: 'spots_pota' as const, id: 'pota', call: 'W1ABC',
+      fixture: POTA_FIXTURE, feed: 'pota' as const,
+      otherRef: { reference: 'K-9999' },
+      otherBand: { frequency: 7185 },
+      otherMode: { mode: 'CW' },
+    },
+    {
+      panel: 'spots_sota' as const, id: 'sota', call: 'W2XYZ',
+      fixture: SOTA_FIXTURE, feed: 'sota' as const,
+      otherRef: { summitCode: 'NS-999' },
+      otherBand: { frequency: '7.185' },
+      otherMode: { mode: 'CW' },
+    },
+    {
+      panel: 'spots_wwff' as const, id: 'wwff', call: 'W3DEF',
+      fixture: WWFF_FIXTURE, feed: 'wwff' as const,
+      otherRef: { reference: 'KFF-9999' },
+      otherBand: { frequency_khz: 7185 },
+      otherMode: { mode: 'CW' },
+    },
+  ];
+
+  for (const c of huntedCases) {
+    test.describe(`${c.panel} Already Hunted`, () => {
+      test.beforeEach(async ({ page }) => {
+        await page.addInitScript((cfg) => {
+          localStorage.setItem('ADMIN:grid-layout-v1', JSON.stringify(cfg));
+        }, phoneLayoutWith(c.panel));
+        await routeSpots(page);
+      });
+
+      test('checkbox persists across a reload and dims the row', async ({ page }) => {
+        await page.goto('/');
+        const row = page.locator('tr', { hasText: c.call });
+        const box = page.getByTestId(`hunted-checkbox-${c.id}-${c.call}`);
+        await expect(box).not.toBeChecked();
+
+        await box.check();
+        await expect(box).toBeChecked();
+        await expect(row).toHaveClass(/opacity-50/);
+
+        await page.reload();
+        await expect(page.getByTestId(`hunted-checkbox-${c.id}-${c.call}`)).toBeChecked();
+
+        await page.getByTestId(`hunted-checkbox-${c.id}-${c.call}`).uncheck();
+        await expect(page.getByTestId(`hunted-checkbox-${c.id}-${c.call}`)).not.toBeChecked();
+        await expect(row).not.toHaveClass(/opacity-50/);
+      });
+
+      for (const [name, change] of [
+        ['park/summit/reference', c.otherRef],
+        ['band', c.otherBand],
+        ['mode', c.otherMode],
+      ] as const) {
+        test(`mark clears when the ${name} changes`, async ({ page }) => {
+          await page.goto('/');
+          await page.getByTestId(`hunted-checkbox-${c.id}-${c.call}`).check();
+
+          await routeSpots(page, { [c.feed]: [{ ...c.fixture[0], ...change }] });
+          await page.reload();
+
+          await expect(page.getByTestId(`hunted-checkbox-${c.id}-${c.call}`)).toBeVisible();
+          await expect(page.getByTestId(`hunted-checkbox-${c.id}-${c.call}`)).not.toBeChecked();
+        });
+      }
+    });
+  }
 });

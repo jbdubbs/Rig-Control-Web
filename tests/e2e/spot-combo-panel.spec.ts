@@ -73,4 +73,21 @@ test.describe('SpotComboPanel with mocked POTA/SOTA/WWFF feeds', () => {
       await dummy.stop();
     }
   });
+
+  test('Already Hunted marks are kept per tab and survive tab switches and a reload (#138)', async ({ page }) => {
+    await routeSpots(page);
+    await page.goto('/');
+
+    await page.getByTestId('hunted-checkbox-pota-W1ABC').check();
+    await expect(page.getByTestId('hunted-checkbox-pota-W1ABC')).toBeChecked();
+
+    await page.getByRole('button', { name: 'SOTA', exact: true }).click();
+    await expect(page.getByTestId('hunted-checkbox-sota-W2XYZ')).not.toBeChecked();
+
+    await page.getByRole('button', { name: 'POTA', exact: true }).click();
+    await expect(page.getByTestId('hunted-checkbox-pota-W1ABC')).toBeChecked();
+
+    await page.reload();
+    await expect(page.getByTestId('hunted-checkbox-pota-W1ABC')).toBeChecked();
+  });
 });

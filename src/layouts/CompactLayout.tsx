@@ -1070,6 +1070,9 @@ function CompactLayout({
     sotaPollRate, sotaMaxAge, sotaModeFilter, sotaBandFilter,
     wwffPollRate, wwffMaxAge, wwffModeFilter, wwffBandFilter,
     potaSpotsCollapsed, sotaSpotsCollapsed, wwffSpotsCollapsed, isComboSpotsCollapsed, isCwDecodeCollapsed,
+    // The spot table renderers close over the spot lists and the Already Hunted marks (#138); without
+    // them here a tick would not re-render the table until some unrelated dependency changed.
+    renderSpotsTable, renderSotaSpotsTable, renderWwffSpotsTable, renderDxSpotsTable,
     isConsoleCollapsed, consoleLogs, rawCommand,
     solarData, requestSolarData, isSolarCollapsed, isMufMapCollapsed,
     compactLayout, isEditMode, gridCallbacks,
