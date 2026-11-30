@@ -4,7 +4,7 @@ Open-source web app for controlling amateur radio equipment via [Hamlib](https:/
 
 Full-featured desktop builds (Windows/macOS/Linux, with the video feed) are on the [GitHub Releases page](https://github.com/jbdubbs/Rig-Control-Web/releases).
 
-**Latest release: v1.5.2** — adds a light theme with a header toggle, fixes backend audio going silent after a transient capture overflow, and the image is now multi-arch with a `linux/arm64` build for Raspberry Pi. See the [full release notes](https://github.com/jbdubbs/Rig-Control-Web/releases/tag/v1.5.2) for details.
+**Latest release: v1.6.0** — adds configurable Controls and RF Levels panels, SWR protection, CM108 GPIO PTT, an "Already Hunted" mark on spots, a per-device UI scale, and admin tools (update check, single-session limit, header text). See the [full release notes](https://github.com/jbdubbs/Rig-Control-Web/releases/tag/v1.6.0) for details.
 
 ## Quick start (Docker Compose)
 
@@ -18,7 +18,7 @@ docker compose up -d
 
 Browse to `https://<controller-ip>:3000` and log in as `ADMIN` / `admin` (forced password change on first login).
 
-Tags: `latest` and version-pinned (e.g. `1.5.2`). Multi-arch: `linux/amd64` and `linux/arm64` (Raspberry Pi 3/4/5 on a 64-bit OS). Docker pulls the right one for your machine automatically.
+Tags: `latest` and version-pinned (e.g. `1.6.0`). Multi-arch: `linux/amd64` and `linux/arm64` (Raspberry Pi 3/4/5 on a 64-bit OS). Docker pulls the right one for your machine automatically.
 
 ## Full documentation
 
