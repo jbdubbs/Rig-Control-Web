@@ -55,7 +55,7 @@ const setSerialKey = (ctx: ServerContext, active: boolean): Promise<void> => {
 };
 
 const sendCwCatPtt = (ctx: ServerContext, state: boolean, clientId: string) => {
-  ctx.sendToRig(`T ${state ? 1 : 0}`, false, true).catch((err) => {
+  ctx.sendToRig(`T ${state ? 1 : 0}`, false, true, true).catch((err) => {
     console.error("[CW] CAT PTT error:", err);
     if (ctx.cwStuckKeyTimer) { clearTimeout(ctx.cwStuckKeyTimer); ctx.cwStuckKeyTimer = null; }
     ctx.cwKeyLockedOut = false;

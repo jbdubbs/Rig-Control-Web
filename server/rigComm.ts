@@ -174,9 +174,17 @@ const processRigQueue = async (ctx: ServerContext) => {
   }
 };
 
-export function sendToRig(ctx: ServerContext, cmd: string, useExtended = false, priority = false, timeoutMs?: number): Promise<string> {
+export function sendToRig(ctx: ServerContext, cmd: string, useExtended = false, priority = false, timeoutMs?: number, cw = false): Promise<string> {
   return new Promise((resolve, reject) => {
-    if (priority) {
+    if (cw) {
+      // Plain priority is LIFO (unshift), so a queued `T 1` followed by `T 0` would run as
+      // `T 0` then `T 1` and leave the rig keyed. Insert after the last queued CW edge instead.
+      let lastCw = -1;
+      for (let i = ctx.rigCommandQueue.length - 1; i >= 0; i--) {
+        if (ctx.rigCommandQueue[i].cw) { lastCw = i; break; }
+      }
+      ctx.rigCommandQueue.splice(lastCw + 1, 0, { cmd, useExtended, resolve, reject, timeoutMs, cw: true });
+    } else if (priority) {
       ctx.rigCommandQueue.unshift({ cmd, useExtended, resolve, reject, timeoutMs });
     } else {
       ctx.rigCommandQueue.push({ cmd, useExtended, resolve, reject, timeoutMs });

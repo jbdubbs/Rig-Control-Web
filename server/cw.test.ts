@@ -69,6 +69,8 @@ describe('cwTick', () => {
     runTicks(ctx, 200);
 
     expect(ctx.sendToRig.mock.calls.map((c: any[]) => c[0])).toEqual(['T 1', 'T 0']);
+    // Both key edges go through the CW lane so a queued key-up can't overtake its key-down.
+    expect(ctx.sendToRig.mock.calls.map((c: any[]) => c.slice(1))).toEqual([[false, true, true], [false, true, true]]);
     expect(times[1] - times[0]).toBe(DIT_MS_AT_60WPM);
     // Confirms the buffer-depth jitter delay: the key-down doesn't fire
     // until CW_BUFFER_DEPTH_MS after the paddle event's own timestamp.
@@ -212,7 +214,7 @@ describe('SWR protection lockout (#128)', () => {
     ctx.cwKeyIsDown = true;
     cwSetKey(ctx as any, false);
     expect(ctx.cwKeyIsDown).toBe(false);
-    expect(sendToRig).toHaveBeenCalledWith('T 0', false, true);
+    expect(sendToRig).toHaveBeenCalledWith('T 0', false, true, true);
   });
 
   it('cwAbortKeying releases the key and drops the keying session', () => {
@@ -224,6 +226,6 @@ describe('SWR protection lockout (#128)', () => {
     expect(ctx.cwIsKeying).toBe(false);
     expect(ctx.activeCwClientId).toBeNull();
     expect(ctx.cwPaddleBuffer).toEqual([]);
-    expect(sendToRig).toHaveBeenCalledWith('T 0', false, true);
+    expect(sendToRig).toHaveBeenCalledWith('T 0', false, true, true);
   });
 });

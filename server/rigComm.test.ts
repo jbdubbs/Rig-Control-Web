@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { formatExtendedCommand, normalizeVfoName, parseDumpCapsIntoContext, parseExtendedResponse, resetRigState } from './rigComm.ts';
+import { formatExtendedCommand, normalizeVfoName, parseDumpCapsIntoContext, parseExtendedResponse, resetRigState, sendToRig } from './rigComm.ts';
 import { createInitialContext } from './context.ts';
 
 describe('normalizeVfoName', () => {
@@ -194,5 +194,40 @@ describe('resetRigState', () => {
       powerState: 'unknown',
       powerPending: false,
     });
+  });
+});
+
+describe('sendToRig queue ordering', () => {
+  // isRigBusy = true stops processRigQueue from draining, so the queue can be inspected.
+  const makeCtx = () => {
+    const ctx = createInitialContext({} as any, '/tmp', '/tmp');
+    ctx.isRigBusy = true;
+    return ctx;
+  };
+  const cmds = (ctx: ReturnType<typeof makeCtx>) => ctx.rigCommandQueue.map((e) => e.cmd);
+
+  it('keeps CW edges FIFO and ahead of polling, so a key-up never overtakes its key-down', () => {
+    const ctx = makeCtx();
+    void sendToRig(ctx, 'f', true);
+    void sendToRig(ctx, 'T 1', false, true, undefined, true);
+    void sendToRig(ctx, 'T 0', false, true, undefined, true);
+    expect(cmds(ctx)).toEqual(['T 1', 'T 0', 'f']);
+  });
+
+  it('leaves non-CW priority commands LIFO at the front and normal commands at the back', () => {
+    const ctx = makeCtx();
+    void sendToRig(ctx, 'f', true);
+    void sendToRig(ctx, 'm', true);
+    void sendToRig(ctx, 'F 14074000', true, true);
+    void sendToRig(ctx, 'M USB 2400', true, true);
+    expect(cmds(ctx)).toEqual(['M USB 2400', 'F 14074000', 'f', 'm']);
+  });
+
+  it('keeps CW edges in order even after another priority command was unshifted ahead of them', () => {
+    const ctx = makeCtx();
+    void sendToRig(ctx, 'T 1', false, true, undefined, true);
+    void sendToRig(ctx, 'F 14074000', true, true);
+    void sendToRig(ctx, 'T 0', false, true, undefined, true);
+    expect(cmds(ctx)).toEqual(['F 14074000', 'T 1', 'T 0']);
   });
 });

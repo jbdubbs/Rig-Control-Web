@@ -126,7 +126,7 @@ export async function startServer(appPath?: string, userDataPath?: string) {
     }, 1500);
     return null;
   };
-  ctx.sendToRig = (cmd, ext, pri) => sendToRig(ctx, cmd, ext, pri);
+  ctx.sendToRig = (cmd, ext, pri, cw) => sendToRig(ctx, cmd, ext, pri, undefined, cw);
 
   // Load persisted settings
   loadSettings(ctx, SETTINGS_FILE);

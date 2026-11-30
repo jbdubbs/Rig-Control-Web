@@ -80,6 +80,9 @@ export interface RigCommandEntry {
   /** Overrides the default 10s per-command timeout — used for power-on-transition commands,
    *  which can legitimately take much longer to ack while the radio is mid-boot. */
   timeoutMs?: number;
+  /** CW key-down/key-up edge. Kept FIFO among themselves (a `T 0` must never overtake the `T 1`
+   *  before it) while still jumping ahead of polling; see sendToRig(). */
+  cw?: boolean;
 }
 
 export interface ServerContext {
@@ -382,7 +385,7 @@ export interface ServerContext {
   releaseSocketResources: (socketId: string, clientId: string) => void;
   /** Re-binds the HTTPS server to a new port. Resolves with an error message, or null on success. */
   changePort: (port: number) => Promise<string | null>;
-  sendToRig: (cmd: string, useExtended?: boolean, priority?: boolean) => Promise<string>;
+  sendToRig: (cmd: string, useExtended?: boolean, priority?: boolean, cw?: boolean) => Promise<string>;
 }
 
 export function createInitialContext(io: Server, baseDir: string, dataDir: string): ServerContext {
