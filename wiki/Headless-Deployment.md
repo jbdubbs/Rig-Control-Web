@@ -324,6 +324,10 @@ container shows the right group numbers.
    device read/write access) on a real Fedora host. This is what a
    dedicated Pi/mini-PC controller would typically run.
 
+## Update checks and outbound access
+
+The server asks GitHub (`api.github.com`, HTTPS) once a day whether a newer release exists, and shows an admin-only notice if so. It never downloads or installs anything: to update, pull the new image or tarball yourself. If the host has no outbound internet access, the check just fails quietly. To stop it entirely, tick **Disable update checks** in the Admin tab (see [Authentication](Authentication)).
+
 ## Firewall
 
 Open TCP 3000 (HTTPS) inbound from your LAN. If you use the Hamlib UDP

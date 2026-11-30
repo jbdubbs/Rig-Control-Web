@@ -9,6 +9,12 @@ import { getAppVersion } from "./context.ts";
 import type { ServerContext } from "./context.ts";
 import { parsePort } from "./serverConfig.ts";
 import { sanitizeHeaderText } from "./headerText.ts";
+import {
+  buildUpdateInfoPayload,
+  checkForUpdate,
+  setUpdateChecksEnabled,
+  manualCheckMinGapMs,
+} from "./updateCheck.ts";
 import type {
   AuthenticatedSocket,
   UserRecord,
@@ -769,9 +775,46 @@ export function registerAdminHandlers(
         portSource: ctx.portSource,
         singleSessionPerUser: ctx.singleSessionPerUser,
         headerText: ctx.headerText,
+        updateChecksEnabled: ctx.updateChecksEnabled,
       });
     });
   });
+
+  socket.on("admin:get-update-info", () => {
+    requireAdmin(socket, ctx, () => {
+      socket.emit("admin:update-info", buildUpdateInfoPayload(ctx));
+    });
+  });
+
+  socket.on("admin:check-for-updates", withErrorGuard(socket, "admin:op-result", () => {
+    requireAdmin(socket, ctx, () => {
+      // Throttled: inside the gap, just replay the last result rather than hitting GitHub again.
+      if (!ctx.updateChecksEnabled || Date.now() - ctx.updateLastChecked < manualCheckMinGapMs()) {
+        socket.emit("admin:update-info", buildUpdateInfoPayload(ctx));
+        return;
+      }
+      void checkForUpdate(ctx);
+    });
+  }));
+
+  socket.on("admin:set-update-checks", withErrorGuard(socket, "admin:op-result", ({ enabled }: { enabled: unknown }) => {
+    requireAdmin(socket, ctx, (authInfo) => {
+      if (typeof enabled !== "boolean") {
+        socket.emit("admin:op-result", { ok: false, error: "enabled must be true or false" });
+        return;
+      }
+      setUpdateChecksEnabled(ctx, enabled);
+      ctx.saveSettings();
+      appendAudit(ctx, {
+        ts: new Date().toISOString(),
+        event: "update_checks_changed",
+        callsign: authInfo.callsign,
+        ip: socket.handshake.address,
+        detail: enabled ? "enabled" : "disabled",
+      });
+      socket.emit("admin:op-result", { ok: true });
+    });
+  }));
 
   socket.on("admin:get-lockouts", () => {
     requireAdmin(socket, ctx, () => {

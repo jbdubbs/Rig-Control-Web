@@ -22,7 +22,9 @@ const AudioSettingsModal = lazy(() => import("./modals/AudioSettingsModal"));
 import LoginScreen from "./components/LoginScreen";
 import ChangePasswordModal from "./components/ChangePasswordModal";
 import HeaderMenu from "./components/HeaderMenu";
-import { useAuth } from "./hooks/useAuth";
+import { NoticeAction, NoticeDismiss, noticeToneClasses, type NoticeActionSpec, type NoticeTone } from "./components/HeaderNoticeParts";
+import { useAuth, nsKey } from "./hooks/useAuth";
+import { useUpdateNotice } from "./hooks/useUpdateNotice";
 import { useTheme } from "./hooks/useTheme";
 import { useUiScale } from "./hooks/useUiScale";
 import { usePotaSpots } from "./hooks/usePotaSpots";
@@ -144,6 +146,14 @@ export default function App() {
     logout,
     onPasswordChanged,
   } = useAuth(socket);
+  // Admin-only "update available" notice (#139); a no-op for regular users.
+  const updateNotice = useUpdateNotice(
+    socket,
+    (key) => (currentUser?.callsign ? nsKey(currentUser.callsign, key) : key),
+    currentUser?.callsign ?? "",
+    currentUser?.role === "admin",
+    authState === "authenticated",
+  );
   const { theme, toggleTheme } = useTheme();
   const { scale: uiScale, setScale: setUiScale, increase: increaseUiScale, decrease: decreaseUiScale, reset: resetUiScale, canIncrease: canIncreaseUiScale, canDecrease: canDecreaseUiScale } = useUiScale();
   const uiScaleControls = useMemo(
@@ -797,11 +807,12 @@ export default function App() {
     ? ` at ${(Number(swrTrip.frequency) / 1e6).toFixed(3)} MHz`
     : '';
   const headerNotice: {
-    tone: 'red' | 'amber';
+    tone: NoticeTone;
     text: string;
     shortText: string;
     testId?: string;
-    action?: { label: string; onClick: () => void; testId: string };
+    action?: NoticeActionSpec;
+    onDismiss?: { label: string; onClick: () => void; testId: string };
   } | null = swrTrip
     ? {
         tone: 'red',
@@ -814,7 +825,16 @@ export default function App() {
       ? { tone: 'red', text: 'Radio powered down — Power on to resume', shortText: 'Radio powered down' }
       : cwSettings.enabled && connected && !['CW', 'CWR', 'CW-R'].includes(status?.mode || '')
         ? { tone: 'amber', text: 'Radio not in CW mode — Switch mode to key', shortText: 'Not in CW mode' }
-        : null;
+        : updateNotice.show && updateNotice.info?.latestVersion && updateNotice.info.url
+          ? {
+              tone: 'blue',
+              text: `RigControl Web v${updateNotice.info.latestVersion} is available (you have v${updateNotice.info.currentVersion}).`,
+              shortText: `Update v${updateNotice.info.latestVersion} available`,
+              testId: 'update-notice',
+              action: { label: 'View release', href: updateNotice.info.url, testId: 'update-notice-link' },
+              onDismiss: { label: 'Dismiss update notice', onClick: updateNotice.dismiss, testId: 'update-notice-dismiss' },
+            }
+          : null;
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
@@ -850,25 +870,18 @@ export default function App() {
             </div>
             {headerNotice ? (
               <div
-                role={headerNotice.action ? "alert" : undefined}
+                role={headerNotice.tone === 'blue' ? "status" : headerNotice.action ? "alert" : undefined}
                 data-testid={headerNotice.testId}
                 className={cn(
                   "min-w-0 flex items-center justify-center gap-2 text-[10px] font-bold px-2 py-0.5 rounded border",
-                  headerNotice.tone === 'red'
-                    ? "bg-red-900/40 border-red-500/60 text-red-300"
-                    : "bg-amber-900/40 border-amber-500/60 text-amber-300"
+                  noticeToneClasses[headerNotice.tone]
                 )}
               >
                 <span className="truncate">{headerNotice.shortText}</span>
                 {headerNotice.action && (
-                  <button
-                    onClick={headerNotice.action.onClick}
-                    data-testid={headerNotice.action.testId}
-                    className="flex-shrink-0 px-1.5 rounded bg-red-500 hover:bg-red-400 text-white"
-                  >
-                    {headerNotice.action.label}
-                  </button>
+                  <NoticeAction action={headerNotice.action} tone={headerNotice.tone} compact />
                 )}
+                {headerNotice.onDismiss && <NoticeDismiss dismiss={headerNotice.onDismiss} />}
               </div>
             ) : headerText ? (
               // Admin-set radio name/location (#136). Only shown when no notice is active; a single
@@ -970,25 +983,16 @@ export default function App() {
 
         {!isHeaderCollapsed && headerNotice && (
           <div
-            role={headerNotice.action ? "alert" : undefined}
+            role={headerNotice.tone === 'blue' ? "status" : headerNotice.action ? "alert" : undefined}
             data-testid={headerNotice.testId}
             className={cn(
               "text-xs font-bold px-3 py-2 rounded-xl text-center border flex items-center justify-center gap-3",
-              headerNotice.tone === 'red'
-                ? "bg-red-900/40 border-red-500/60 text-red-300"
-                : "bg-amber-900/40 border-amber-500/60 text-amber-300"
+              noticeToneClasses[headerNotice.tone]
             )}
           >
             <span>{headerNotice.text}</span>
-            {headerNotice.action && (
-              <button
-                onClick={headerNotice.action.onClick}
-                data-testid={headerNotice.action.testId}
-                className="flex-shrink-0 px-2 py-0.5 rounded bg-red-500 hover:bg-red-400 text-white"
-              >
-                {headerNotice.action.label}
-              </button>
-            )}
+            {headerNotice.action && <NoticeAction action={headerNotice.action} tone={headerNotice.tone} />}
+            {headerNotice.onDismiss && <NoticeDismiss dismiss={headerNotice.onDismiss} />}
           </div>
         )}
 

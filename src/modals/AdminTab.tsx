@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
 import type { Socket } from "socket.io-client";
 import { cn } from "../utils";
+import type { UpdateInfo } from "../hooks/useUpdateNotice";
 
 interface UserSummary {
   callsign: string;
@@ -35,6 +36,7 @@ interface SystemInfo {
   portSource: "env" | "config" | "default";
   singleSessionPerUser: boolean;
   headerText?: string;
+  updateChecksEnabled?: boolean;
 }
 
 // Mirrors HEADER_TEXT_MAX in server/headerText.ts (the server enforces it regardless).
@@ -98,6 +100,9 @@ export default function AdminTab({ socket, callsign }: Props) {
   const [lockouts, setLockouts] = useState<LockoutEntry[]>([]);
   const [auditLog, setAuditLog] = useState<AuditEntry[]>([]);
   const [systemInfo, setSystemInfo] = useState<SystemInfo | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const checkingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [opError, setOpError] = useState("");
   const [opSuccess, setOpSuccess] = useState("");
   // Guards every privileged/destructive mutation button below against a rapid double-click
@@ -154,6 +159,7 @@ export default function AdminTab({ socket, callsign }: Props) {
     socket?.emit("admin:get-lockouts");
     socket?.emit("admin:get-audit-log", { limit: 50 });
     socket?.emit("admin:get-system-info");
+    socket?.emit("admin:get-update-info");
   }, [socket]);
 
   useEffect(() => {
@@ -170,6 +176,11 @@ export default function AdminTab({ socket, callsign }: Props) {
     const onLockouts = ({ lockouts }: { lockouts: LockoutEntry[] }) => setLockouts(lockouts);
     const onAudit = ({ entries }: { entries: AuditEntry[] }) => setAuditLog(entries);
     const onSystemInfo = (info: SystemInfo) => setSystemInfo(info);
+    const onUpdateInfo = (info: UpdateInfo) => {
+      setUpdateInfo(info);
+      if (checkingTimerRef.current) { clearTimeout(checkingTimerRef.current); checkingTimerRef.current = null; }
+      setCheckingUpdate(false);
+    };
     const onOpResult = ({ ok, error, port }: { ok: boolean; error?: string; port?: number }) => {
       if (ok && port) {
         setNewPortUrl(`${window.location.protocol}//${window.location.hostname}:${port}`);
@@ -186,16 +197,19 @@ export default function AdminTab({ socket, callsign }: Props) {
     socket.on("admin:lockouts-list", onLockouts);
     socket.on("admin:audit-log", onAudit);
     socket.on("admin:system-info", onSystemInfo);
+    socket.on("admin:update-info", onUpdateInfo);
     socket.on("admin:op-result", onOpResult);
 
     return () => {
       clearInterval(sessionInterval);
       if (opPendingTimerRef.current) clearTimeout(opPendingTimerRef.current);
+      if (checkingTimerRef.current) clearTimeout(checkingTimerRef.current);
       socket.off("admin:users-list", onUsers);
       socket.off("admin:sessions-list", onSessions);
       socket.off("admin:lockouts-list", onLockouts);
       socket.off("admin:audit-log", onAudit);
       socket.off("admin:system-info", onSystemInfo);
+      socket.off("admin:update-info", onUpdateInfo);
       socket.off("admin:op-result", onOpResult);
     };
   }, [socket, fetchAll]);
@@ -232,6 +246,21 @@ export default function AdminTab({ socket, callsign }: Props) {
     socket?.emit("admin:modify-user", { callsign: resetPwTarget, password: resetPwValue });
     setResetPwTarget(null);
     setResetPwValue("");
+  };
+
+  const handleToggleUpdateChecks = (enabled: boolean) => {
+    if (opPending) return;
+    beginOp();
+    socket?.emit("admin:set-update-checks", { enabled });
+  };
+
+  const handleCheckNow = () => {
+    if (checkingUpdate) return;
+    setCheckingUpdate(true);
+    // The server always answers with admin:update-info; this is only a fallback if it never does.
+    if (checkingTimerRef.current) clearTimeout(checkingTimerRef.current);
+    checkingTimerRef.current = setTimeout(() => setCheckingUpdate(false), 20000);
+    socket?.emit("admin:check-for-updates");
   };
 
   const handleToggleSingleSession = (enabled: boolean) => {
@@ -567,6 +596,63 @@ export default function AdminTab({ socket, callsign }: Props) {
             ))
           )}
         </div>
+      </Section>
+
+      {/* ── Software Updates ────────────────────────────────────────── */}
+      <Section title="Software Updates">
+        <div className="bg-app border border-line rounded p-3 space-y-2 text-xs" data-testid="admin-update-status">
+          {!updateInfo ? (
+            <p className="text-faint-2">Loading…</p>
+          ) : !updateInfo.enabled ? (
+            <p className="text-muted">Update checks are turned off.</p>
+          ) : updateInfo.available && updateInfo.latestVersion && updateInfo.url ? (
+            <p className="text-blue-300 font-bold" data-testid="admin-update-available">
+              Version {updateInfo.latestVersion} is available (you have {updateInfo.currentVersion}).{" "}
+              <a
+                href={updateInfo.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline text-blue-400 hover:text-blue-300"
+                data-testid="admin-update-link"
+              >
+                View release
+              </a>
+            </p>
+          ) : updateInfo.checkedAt ? (
+            <p className="text-muted" data-testid="admin-update-current">
+              RigControl Web {updateInfo.currentVersion} is up to date.
+            </p>
+          ) : (
+            <p className="text-muted">Not checked yet. The first check runs shortly after the server starts.</p>
+          )}
+          {updateInfo?.enabled && updateInfo.checkedAt && (
+            <p className="text-faint-2">Last checked {new Date(updateInfo.checkedAt).toLocaleString()}</p>
+          )}
+          {updateInfo?.enabled && updateInfo.error && (
+            <p className="text-amber-400" data-testid="admin-update-error">Last check failed: {updateInfo.error}</p>
+          )}
+          <div className="flex items-center gap-3 flex-wrap">
+            <button
+              onClick={handleCheckNow}
+              disabled={!updateInfo?.enabled || checkingUpdate}
+              data-testid="admin-update-check-now"
+              className={cn(btnClass, "bg-panel-2 text-muted hover:text-ink border border-line disabled:opacity-30 disabled:cursor-not-allowed")}
+            >
+              {checkingUpdate ? "Checking…" : "Check now"}
+            </button>
+          </div>
+        </div>
+        <label className="flex items-start gap-2 text-xs text-muted cursor-pointer">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            data-testid="admin-update-disable"
+            checked={updateInfo ? !updateInfo.enabled : false}
+            disabled={!updateInfo || opPending}
+            onChange={(e) => handleToggleUpdateChecks(!e.target.checked)}
+          />
+          <span>Disable update checks.</span>
+        </label>
       </Section>
 
       {/* ── System Info ─────────────────────────────────────────────── */}

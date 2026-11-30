@@ -17,6 +17,12 @@ export interface SwrTrip {
   at: number;
 }
 
+/** A GitHub release newer than the running version (issue #139). */
+export interface UpdateInfo {
+  latestVersion: string;
+  url: string;
+}
+
 /** Open for the duration of an app-initiated ATU tune cycle (see server/swrProtection.ts). */
 export interface TuneWindow {
   startedAt: number;
@@ -156,6 +162,15 @@ export interface ServerContext {
   singleSessionPerUser: boolean;
   /** Issue #136: admin-set radio name/location shown in the header for every user (max 50 chars, "" = none). */
   headerText: string;
+  /** Issue #139: periodic GitHub release check (admin-only notice). On by default; persisted. */
+  updateChecksEnabled: boolean;
+  /** Latest release newer than this install, or null (none found / checks disabled). Not persisted. */
+  updateInfo: UpdateInfo | null;
+  /** Epoch ms of the last attempt that reached a verdict (success or failure); 0 = never. */
+  updateLastChecked: number;
+  updateCheckError: string | null;
+  updateCheckTimer: ReturnType<typeof setInterval> | null;
+  updateInitialTimer: ReturnType<typeof setTimeout> | null;
   // Open while an app-initiated ATU tune (`G TUNE`) runs; SWR is intentionally high then.
   tuneWindow: TuneWindow | null;
   swrGuardTimer: ReturnType<typeof setTimeout> | null;
@@ -453,6 +468,12 @@ export function createInitialContext(io: Server, baseDir: string, dataDir: strin
     swrTrip: null,
     singleSessionPerUser: false,
     headerText: "",
+    updateChecksEnabled: true,
+    updateInfo: null,
+    updateLastChecked: 0,
+    updateCheckError: null,
+    updateCheckTimer: null,
+    updateInitialTimer: null,
     tuneWindow: null,
     swrGuardTimer: null,
     potaSettings: { enabled: false, pollRate: 5, maxAge: 15 },

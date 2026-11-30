@@ -58,6 +58,8 @@ export function loadSettings(ctx: ServerContext, settingsFile: string): void {
     ctx.singleSessionPerUser = data.singleSessionPerUser === true;
     // Re-sanitized on load so a hand-edited settings.json can't bypass the length/character limits.
     ctx.headerText = sanitizeHeaderText(data.headerText) ?? "";
+    // On unless explicitly disabled, so installs predating #139 get checks by default.
+    ctx.updateChecksEnabled = data.updateChecksEnabled !== false;
     if (data.swrProtection) {
       ctx.swrProtection = {
         enabled: data.swrProtection.enabled === true,
@@ -99,6 +101,7 @@ export function saveSettings(ctx: ServerContext, settingsFile: string): void {
       swrProtection: ctx.swrProtection,
       singleSessionPerUser: ctx.singleSessionPerUser,
       headerText: ctx.headerText,
+      updateChecksEnabled: ctx.updateChecksEnabled,
       debugFlags,
     }, null, 2));
   } catch (e) {

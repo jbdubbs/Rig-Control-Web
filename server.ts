@@ -21,6 +21,7 @@ import { startSpectrumListener, stopSpectrumListener } from "./server/spectrum.t
 import { startYaesuScope, stopYaesuScope } from "./server/yaesuScope.ts";
 import { startIqScope, stopIqScope } from "./server/iqScope.ts";
 import { startDxCluster, stopDxCluster } from "./server/dxCluster.ts";
+import { startUpdateChecks, stopUpdateChecks } from "./server/updateCheck.ts";
 import { resolvePort, probePort, saveConfiguredPort } from "./server/serverConfig.ts";
 import {
   initAuth,
@@ -522,6 +523,10 @@ export async function startServer(appPath?: string, userDataPath?: string) {
     stopDxCluster(ctx, "server shutdown");
     done();
 
+    done = step("stopUpdateChecks");
+    stopUpdateChecks(ctx);
+    done();
+
     // stopIqScope awaits naudiodon's async quit(); cap it like stopAudio so shutdown always proceeds.
     done = step("stopIqScope (3s cap)");
     await Promise.race([stopIqScope(ctx), new Promise<void>(r => setTimeout(r, 3000))]);
@@ -566,6 +571,7 @@ export async function startServer(appPath?: string, userDataPath?: string) {
   return new Promise<number>((resolve) => {
     httpServer.listen(ctx.port, "0.0.0.0", () => {
       console.log(`Server running on https://localhost:${ctx.port}`);
+      startUpdateChecks(ctx);
       resolve(ctx.port);
     });
   });

@@ -80,6 +80,7 @@ A timestamped log of authentication events (newest first). Events recorded:
 | `force_logout` | Admin-forced session termination |
 | `session_replaced` | A new login signed out an older session (single-session limit) |
 | `single_session_changed` | Admin turned the single-session limit on or off |
+| `update_checks_changed` | Admin turned automatic update checks on or off |
 | `password_changed` | Successful password change (the forced change at first login or after an admin reset) |
 | `user_created` | Admin created a new user |
 | `user_deleted` | Admin deleted a user |
@@ -96,6 +97,16 @@ Each entry shows its full date and time. The audit log is capped at the most rec
 Displays callsigns that are currently locked out due to repeated failed login or password-change attempts.
 
 **Unlock** clears the rate-limit counter for a callsign immediately, restoring login access without waiting for the 15-minute window to expire.
+
+### Software Updates
+
+The server checks GitHub for a newer release of RigControl Web about 30 seconds after it starts and then once a day. Only admins are told: when a newer release exists, a blue notice ("RigControl Web v1.x.y is available") appears in the app header with a **View release** link, and the **Software Updates** section shows the same link and the time of the last check. Release pages list the download for every platform; the app does not download or install anything itself.
+
+- **Dismiss** the header notice with its X. It stays hidden, per admin account and per browser, until a release newer than the one you dismissed comes out. The **Software Updates** section keeps showing the update either way.
+- **Check now** runs a check immediately (at most once a minute).
+- **Disable update checks** stops all checks, removes the notice and saves the choice on the server. The server then makes no requests to GitHub for this purpose. Use it on air-gapped installs.
+
+Checks use GitHub's public API (`api.github.com`, unauthenticated) and need outbound HTTPS from the server. A failed check (no internet, rate limit) never affects the app; the section shows the last error. Regular users never see update notices.
 
 ### System Info
 

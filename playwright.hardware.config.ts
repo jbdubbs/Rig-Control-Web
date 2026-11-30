@@ -49,6 +49,8 @@ export default defineConfig({
       ...process.env,
       RCW_DATA_DIR: RCW_TEST_DATA_DIR,
       RCW_PORT: String(TEST_PORT),
+      // Never let the update check (#139) reach the real GitHub API; nothing listens here, so it just fails quietly.
+      RCW_UPDATE_CHECK_URL: 'http://127.0.0.1:9/releases/latest',
     },
   },
 });

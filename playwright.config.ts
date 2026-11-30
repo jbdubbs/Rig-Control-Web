@@ -2,6 +2,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { defineConfig, devices } from '@playwright/test';
 import { SOLAR_FIXTURE_HAMQSL_URL, SOLAR_FIXTURE_KC2G_URL } from './tests/fixtures/solar-fixture-server.ts';
+import { UPDATE_FIXTURE_URL } from './tests/fixtures/update-fixture-server.ts';
 import { ensureFakeVideoFixture } from './tests/fixtures/fake-video.ts';
 import { ensureFakeToneFixture, ensureFakeMorseFixture } from './tests/fixtures/fake-audio-wav.ts';
 
@@ -151,6 +152,10 @@ export default defineConfig({
       RCW_PORT: String(TEST_PORT),
       RCW_SOLAR_HAMQSL_URL: SOLAR_FIXTURE_HAMQSL_URL,
       RCW_SOLAR_KC2G_URL: SOLAR_FIXTURE_KC2G_URL,
+      // The update check (#139) is server-side, so page.route can't mock it; point it at the fixture
+      // and drop the manual-check throttle so a spec can re-check on demand.
+      RCW_UPDATE_CHECK_URL: UPDATE_FIXTURE_URL,
+      RCW_UPDATE_CHECK_MIN_GAP_MS: '0',
     },
   },
 });

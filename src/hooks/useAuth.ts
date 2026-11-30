@@ -198,6 +198,8 @@ export const NAMESPACED_KEYS = [
   "hunted-sota",
   "hunted-wwff",
   "hunted-dx",
+  // Highest release version the admin dismissed in the header (useUpdateNotice.ts, #139)
+  "update-dismissed-version",
   MUFMAP_STORAGE_KEY,
 
   // Panel collapse state (usePanelState.ts / usePotaSpots.tsx), current keys

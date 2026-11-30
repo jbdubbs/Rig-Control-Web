@@ -175,7 +175,7 @@ describe('AdminTab single-session toggle (#130)', () => {
     render(<AdminTab socket={socket} callsign="ADMIN" />);
     act(() => socket.__emitServerEvent('admin:system-info', sysInfo(false)));
 
-    const box = screen.getByRole('checkbox') as HTMLInputElement;
+    const box = screen.getByLabelText(/Limit each user to one active session/) as HTMLInputElement;
     expect(box.checked).toBe(false);
 
     fireEvent.click(box);
@@ -191,6 +191,77 @@ describe('AdminTab single-session toggle (#130)', () => {
     render(<AdminTab socket={socket} callsign="ADMIN" />);
     act(() => socket.__emitServerEvent('admin:system-info', sysInfo(true)));
 
-    expect((screen.getByRole('checkbox') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText(/Limit each user to one active session/) as HTMLInputElement).checked).toBe(true);
+  });
+});
+
+describe('AdminTab software updates (#139)', () => {
+  const info = (over: Record<string, unknown> = {}) => ({
+    enabled: true, currentVersion: '1.5.2', available: false, latestVersion: null, url: null, checkedAt: null, error: null, ...over,
+  });
+  const emitted = (socket: any, event: string) => socket.emit.mock.calls.filter((c: any[]) => c[0] === event);
+
+  it('asks for the update state on mount', () => {
+    const socket = makeFakeSocket();
+    render(<AdminTab socket={socket} callsign="ADMIN" />);
+    expect(emitted(socket, 'admin:get-update-info')).toHaveLength(1);
+  });
+
+  it('shows the release link when an update is available', () => {
+    const socket = makeFakeSocket();
+    render(<AdminTab socket={socket} callsign="ADMIN" />);
+    act(() => socket.__emitServerEvent('admin:update-info', info({
+      available: true, latestVersion: '1.6.0', url: 'https://github.com/jbdubbs/Rig-Control-Web/releases/tag/v1.6.0', checkedAt: 1,
+    })));
+    expect(screen.getByTestId('admin-update-available').textContent).toContain('1.6.0');
+    expect(screen.getByTestId('admin-update-link').getAttribute('href')).toBe('https://github.com/jbdubbs/Rig-Control-Web/releases/tag/v1.6.0');
+  });
+
+  it('shows up to date once a check has run with no newer release', () => {
+    const socket = makeFakeSocket();
+    render(<AdminTab socket={socket} callsign="ADMIN" />);
+    act(() => socket.__emitServerEvent('admin:update-info', info({ checkedAt: 1 })));
+    expect(screen.getByTestId('admin-update-current')).toBeTruthy();
+  });
+
+  it('shows the last error', () => {
+    const socket = makeFakeSocket();
+    render(<AdminTab socket={socket} callsign="ADMIN" />);
+    act(() => socket.__emitServerEvent('admin:update-info', info({ checkedAt: 1, error: 'GitHub returned HTTP 403' })));
+    expect(screen.getByTestId('admin-update-error').textContent).toContain('403');
+  });
+
+  it('Check now emits once and is disabled until the server answers', () => {
+    const socket = makeFakeSocket();
+    render(<AdminTab socket={socket} callsign="ADMIN" />);
+    act(() => socket.__emitServerEvent('admin:update-info', info()));
+    const btn = screen.getByTestId('admin-update-check-now') as HTMLButtonElement;
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    expect(emitted(socket, 'admin:check-for-updates')).toHaveLength(1);
+    expect(btn.disabled).toBe(true);
+    act(() => socket.__emitServerEvent('admin:update-info', info({ checkedAt: 2 })));
+    expect(btn.disabled).toBe(false);
+  });
+
+  it('the disable checkbox reflects state and emits the inverse once per click', () => {
+    const socket = makeFakeSocket();
+    render(<AdminTab socket={socket} callsign="ADMIN" />);
+    act(() => socket.__emitServerEvent('admin:update-info', info()));
+    const box = screen.getByTestId('admin-update-disable') as HTMLInputElement;
+    expect(box.checked).toBe(false);
+    fireEvent.click(box);
+    fireEvent.click(box);
+    const calls = emitted(socket, 'admin:set-update-checks');
+    expect(calls).toHaveLength(1);
+    expect(calls[0][1]).toEqual({ enabled: false });
+  });
+
+  it('shows checked and disables Check now when checks are off', () => {
+    const socket = makeFakeSocket();
+    render(<AdminTab socket={socket} callsign="ADMIN" />);
+    act(() => socket.__emitServerEvent('admin:update-info', info({ enabled: false })));
+    expect((screen.getByTestId('admin-update-disable') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByTestId('admin-update-check-now') as HTMLButtonElement).disabled).toBe(true);
   });
 });
