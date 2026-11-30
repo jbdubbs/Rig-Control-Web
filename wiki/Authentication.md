@@ -38,18 +38,6 @@ Both roles have identical access to the radio controls, audio, and spots feature
 
 ---
 
-## Changing Your Password
-
-Any logged-in user can change their own password:
-
-1. Open the header **menu** (☰) → **Settings**.
-2. Click **Change Password** in the header area (shown next to your callsign and the Logout button).
-3. Enter your current password, then your new password (minimum 8 characters, maximum 72 characters).
-
-Passwords are hashed with bcrypt (cost factor 12). The 72-character limit is enforced explicitly because bcrypt silently truncates at 72 bytes — enforcing it prevents two distinct passwords from being treated as identical.
-
----
-
 ## Logging Out
 
 Open the header **menu** (☰) and choose **Sign out**. Your JWT token is removed from `localStorage` and the login screen appears immediately.
@@ -92,7 +80,7 @@ A timestamped log of authentication events (newest first). Events recorded:
 | `force_logout` | Admin-forced session termination |
 | `session_replaced` | A new login signed out an older session (single-session limit) |
 | `single_session_changed` | Admin turned the single-session limit on or off |
-| `password_changed` | Successful self-service password change |
+| `password_changed` | Successful password change (the forced change at first login or after an admin reset) |
 | `user_created` | Admin created a new user |
 | `user_deleted` | Admin deleted a user |
 | `user_modified` | Admin changed a user's role or reset their password |
