@@ -33,7 +33,7 @@ export function AudioFeedHeaderActions({
   handleJoinAudio,
   setIsAudioSettingsOpen,
 }: AudioFeedHeaderActionsProps) {
-  const settingsIconSize = variant === "phone" ? 14 : 12;
+  const settingsIconSize = 13; // matches the Spectrum Scope panel gear
 
   return (
     <div className="flex items-center gap-2">

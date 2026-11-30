@@ -5,6 +5,8 @@ import dgram from "dgram";
 import { Server } from "socket.io";
 import { ChildProcess } from "child_process";
 import type { AuthenticatedSocket } from "./authTypes.ts";
+import type { RigExtraCapabilities } from "./rigCaps.ts";
+import { emptyRigExtraCapabilities } from "./rigCaps.ts";
 
 /** Latched when SWR protection unkeys the rig; blocks all keying until a client clears it. */
 export interface SwrTrip {
@@ -228,6 +230,10 @@ export interface ServerContext {
     nrLevel: number;
     anf: boolean;
     tuner: boolean;
+    /** On/off state of the configurable-controls functions (VOX, COMP, MON, ...), keyed by Hamlib func name. */
+    funcs?: Record<string, boolean>;
+    /** Values of the configurable-controls levels (MICGAIN, RIT, CTCSS, ...), keyed by level name. */
+    levels?: Record<string, number>;
     powerState: 'on' | 'off' | 'unknown';
     powerPending: boolean;
     timestamp?: number;
@@ -327,6 +333,8 @@ export interface ServerContext {
   };
   spectrumSocket: dgram.Socket | null;
   spectrumSupported: boolean;
+  /** Extra functions/levels the connected rig supports for the configurable Controls / RF Levels panels (#134). */
+  rigExtraCaps: RigExtraCapabilities;
   yaesuScopeProcess: ChildProcess | null;
   yaesuScopeRunning: boolean;
   yaesuScopeError: string | null;
@@ -574,6 +582,7 @@ export function createInitialContext(io: Server, baseDir: string, dataDir: strin
     },
     spectrumSocket: null,
     spectrumSupported: false,
+    rigExtraCaps: emptyRigExtraCapabilities(),
     yaesuScopeProcess: null,
     yaesuScopeRunning: false,
     yaesuScopeError: null,

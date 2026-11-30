@@ -34,6 +34,7 @@ import { usePttHotkey } from "./hooks/usePttHotkey";
 import { useVideoStream } from "./hooks/useVideoStream";
 import { useAudio } from "./hooks/useAudio";
 import { useRigControl } from "./hooks/useRigControl";
+import { watchedControls } from "./utils/controlsRegistry";
 import { useLayoutState } from "./hooks/useLayoutState";
 import { useCwDecoder } from "./hooks/useCwDecoder";
 import { useFt8Decoder } from "./hooks/useFt8Decoder";
@@ -207,6 +208,8 @@ export default function App() {
     showSetupModal, setShowSetupModal,
     phoneMeterTab, setPhoneMeterTab,
     activeMeter, setActiveMeter,
+    compactControlsPrefs, phoneControlsPrefs,
+    compactRfLevelsPrefs, phoneRfLevelsPrefs,
     isCompactVFOCollapsed, setIsCompactVFOCollapsed,
     isPhoneVFOCollapsed, setIsPhoneVFOCollapsed,
     isCompactVideoCollapsed, setIsCompactVideoCollapsed,
@@ -286,6 +289,7 @@ export default function App() {
     nbCapabilities,
     nrCapabilities,
     anfCapabilities,
+    rigExtraCapabilities,
     rfPowerCapabilities,
     rfLevelCapabilities,
     logEndRef,
@@ -578,6 +582,26 @@ export default function App() {
     }
     socket.emit("set-visible-meters", visible);
   }, [socket, isCompact, activeMeter, status?.ptt]);
+
+  // Tell the server which configurable functions/levels this client shows, so it polls only those
+  // (#134). Per-socket on the server, so it is re-sent on every (re)connect.
+  const controlsPrefs = isCompact ? compactControlsPrefs : phoneControlsPrefs;
+  const rfLevelsPrefs = isCompact ? compactRfLevelsPrefs : phoneRfLevelsPrefs;
+  const items = isCompact ? compactLayout.items : phoneLayout.items;
+  const hasControlsPanel = items.some(i => i.panelType === 'controls');
+  // Phone shows the sliders inside the Quick Controls panel; compact has a separate panel.
+  const hasRfLevelsPanel = isCompact ? items.some(i => i.panelType === 'rflevels') : hasControlsPanel;
+  const watched = useMemo(
+    () => watchedControls(isCompact ? 'compact' : 'phone', controlsPrefs.overrides, rfLevelsPrefs.overrides, rigExtraCapabilities, { buttons: hasControlsPanel, levels: hasRfLevelsPanel }),
+    [isCompact, controlsPrefs.overrides, rfLevelsPrefs.overrides, rigExtraCapabilities, hasControlsPanel, hasRfLevelsPanel]
+  );
+  useEffect(() => {
+    if (!socket) return;
+    const send = () => socket.emit("set-watched-controls", watched);
+    if (socket.connected) send();
+    socket.on("connect", send);
+    return () => { socket.off("connect", send); };
+  }, [socket, watched]);
 
   // ── Label helpers (depend on isCompact/isPhone layout state) ─────────────
   const getPreampLabel = useCallback(
@@ -1030,6 +1054,9 @@ export default function App() {
             nbCapabilities={nbCapabilities}
             nrCapabilities={nrCapabilities}
             anfCapabilities={anfCapabilities}
+            rigExtraCapabilities={rigExtraCapabilities}
+            controlsPrefs={phoneControlsPrefs}
+            rfLevelsPrefs={phoneRfLevelsPrefs}
             localRFPower={localRFPower}
             rfPowerCapabilities={rfPowerCapabilities}
             rfLevelCapabilities={rfLevelCapabilities}
@@ -1046,6 +1073,7 @@ export default function App() {
             setLocalNRLevel={setLocalNRLevel}
             setLocalNBLevel={setLocalNBLevel}
             handleSetFunc={handleSetFunc}
+            handleSetLevel={handleSetLevel}
             handleVfoOp={handleVfoOp}
             cycleAttenuator={cycleAttenuator}
             cyclePreamp={cyclePreamp}
@@ -1229,6 +1257,9 @@ export default function App() {
             nbCapabilities={nbCapabilities}
             nrCapabilities={nrCapabilities}
             anfCapabilities={anfCapabilities}
+            rigExtraCapabilities={rigExtraCapabilities}
+            controlsPrefs={compactControlsPrefs}
+            rfLevelsPrefs={compactRfLevelsPrefs}
             localRFPower={localRFPower}
             rfPowerCapabilities={rfPowerCapabilities}
             rfLevelCapabilities={rfLevelCapabilities}
@@ -1245,6 +1276,7 @@ export default function App() {
             setLocalNBLevel={setLocalNBLevel}
             handleSetPTT={handleSetPTT}
             handleSetFunc={handleSetFunc}
+            handleSetLevel={handleSetLevel}
             handleVfoOp={handleVfoOp}
             cycleAttenuator={cycleAttenuator}
             cyclePreamp={cyclePreamp}

@@ -245,6 +245,7 @@ export async function startServer(appPath?: string, userDataPath?: string) {
     socket.emit("rfpower-capabilities", { range: ctx.rigctldSettings.rfPowerRange });
     socket.emit("rflevel-capabilities", { supported: ctx.rigctldSettings.rfLevelSupported, range: ctx.rigctldSettings.rfLevelRange });
     socket.emit("anf-capabilities", { supported: ctx.rigctldSettings.anfSupported });
+    socket.emit("rig-extra-capabilities", ctx.rigExtraCaps);
 
     if (ctx.isConnected) {
       socket.emit("rig-connected", {

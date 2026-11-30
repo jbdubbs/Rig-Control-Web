@@ -15,7 +15,7 @@ export function SpotSettingsGear({ accent, onClick }: SpotSettingsGearProps) {
       className={cn("p-1 rounded transition-colors text-muted", hoverClass)}
       title="Spot settings"
     >
-      <Settings size={11} />
+      <Settings size={13} />
     </button>
   );
 }

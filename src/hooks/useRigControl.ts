@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, type FormEvent } from "react"
 import { Socket } from "socket.io-client";
 import { VOICE_MODES, MODES_FALLBACK, DEFAULT_STATUS } from "../constants";
 import type { RigStatus, SwrProtectionSettings, SwrTrip } from "../types";
+import { applyFuncChange } from "../utils/controlsRegistry";
 
 let rigVerbose = false;
 const vlog = (...args: any[]) => { if (rigVerbose) console.log(...args); };
@@ -182,6 +183,14 @@ export function useRigControl({
     if (key) {
       skipPollsCount.current = 1;
       setStatus(prev => ({ ...(prev || DEFAULT_STATUS), [key]: val }));
+    } else {
+      // Configurable-controls level (MICGAIN, RIT, CTCSS, ...), stored in the generic map.
+      const name = level.toUpperCase();
+      skipPollsCount.current = 1;
+      setStatus(prev => {
+        const base = prev || DEFAULT_STATUS;
+        return { ...base, levels: { ...(base.levels ?? {}), [name]: val } };
+      });
     }
     socket?.emit("set-level", { level, val });
   }, [socket]);
@@ -311,7 +320,15 @@ export function useRigControl({
   const handleSetFunc = useCallback((func: string, state: boolean) => {
     const key = func.toLowerCase() as keyof RigStatus;
     skipPollsCount.current = 1;
-    setStatus(prev => ({ ...(prev || DEFAULT_STATUS), [key]: state }));
+    if (func === "TUNER" || func === "NB" || func === "NR" || func === "ANF") {
+      setStatus(prev => ({ ...(prev || DEFAULT_STATUS), [key]: state }));
+    } else {
+      // Configurable-controls function (VOX, COMP, MON, ...), stored in the generic map.
+      setStatus(prev => {
+        const base = prev || DEFAULT_STATUS;
+        return { ...base, funcs: applyFuncChange(base.funcs, func, state) };
+      });
+    }
     socket?.emit("set-func", { func, state });
   }, [socket]);
 

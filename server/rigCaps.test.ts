@@ -1,0 +1,182 @@
+// @vitest-environment node
+import { describe, it, expect } from "vitest";
+import {
+  parseRigExtraCapabilities,
+  supportedLevelNames,
+  parseWatchedControls,
+  unionWatched,
+  funcsToPoll,
+  levelsToPoll,
+  buildGetLevelCommand,
+  buildSetLevelCommand,
+  linkedFuncsToRefresh,
+  isValidControlName,
+  emptyRigExtraCapabilities,
+} from "./rigCaps.ts";
+
+// Trimmed from `rigctl -m 1037 --dump-caps` (FTDX-3000, Hamlib 5.0.0~git).
+const FTDX3000_DUMP = `
+Max RIT: -9.999kHz/+9.999kHz
+Max XIT: -9.999kHz/+9.999kHz
+CTCSS: 67.0 69.3 71.9 74.4 77.0 79.7 82.5 85.4 88.5 91.5 94.8 97.4 100.0 103.5 254.1 Hz, 15 tones
+DCS: None
+Get functions: NB COMP VOX TONE TSQL FBKIN ANF NR APF MON MN LOCK RIT TUNER XIT NB2
+Set functions: NB COMP VOX TONE TSQL FBKIN ANF NR APF MON MN LOCK RIT TUNER XIT NB2
+Get level: PREAMP(0..20/10) ATT(0..18/0) VOXDELAY(3..300/1) AF(0.000000..1.000000/0.003922) RF(0.000000..1.000000/0.003922) SQL(0.000000..1.000000/0.003922) IF(-1200..1200/20) NR(0.000000..1.000000/0.066667) CWPITCH(300..1050/10) RFPOWER(0.050000..1.000000/0.010000) MICGAIN(0.000000..1.000000/0.010000) KEYSPD(4..60/1) NOTCHF(1..4000/10) COMP(0.000000..1.000000/0.010000) AGC(0..0/0) BKINDL(30..3000/1) METER(0..0/0) VOXGAIN(0.000000..1.000000/0.010000) ANTIVOX(0.000000..1.000000/0.010000) RAWSTR(0..255/0) SWR(0.000000..5.000000/0.003922) ALC(0.000000..1.000000/0.010000) MONITOR_GAIN(0.000000..1.000000/0.010000)
+Set level: PREAMP(0..20/10) ATT(0..18/0) VOXDELAY(3..300/1) AF(0.000000..1.000000/0.003922) RF(0.000000..1.000000/0.003922) SQL(0.000000..1.000000/0.003922) IF(-1200..1200/20) NR(0.000000..1.000000/0.066667) CWPITCH(300..1050/10) RFPOWER(0.050000..1.000000/0.010000) MICGAIN(0.000000..1.000000/0.010000) KEYSPD(4..60/1) NOTCHF(1..4000/10) COMP(0.000000..1.000000/0.010000) AGC(0..0/0) BKINDL(30..3000/1) METER(0..0/0) VOXGAIN(0.000000..1.000000/0.010000) ANTIVOX(0.000000..1.000000/0.010000) MONITOR_GAIN(0.000000..1.000000/0.010000) BAND_SELECT(0..16/1)
+`.split("\n");
+
+describe("parseRigExtraCapabilities", () => {
+  it("reads the FTDX-3000 funcs, levels, offsets and tone list", () => {
+    const caps = parseRigExtraCapabilities(FTDX3000_DUMP);
+    expect(caps.funcs).toEqual(
+      expect.arrayContaining(["COMP", "VOX", "MON", "LOCK", "MN", "APF", "NB2", "RIT", "XIT", "TONE", "TSQL", "FBKIN"])
+    );
+    // NB/NR/ANF/TUNER keep their dedicated fields and are not part of the extra list.
+    expect(caps.funcs).not.toContain("NB");
+    expect(caps.funcs).not.toContain("TUNER");
+    expect(Object.keys(caps.levels).sort()).toEqual(
+      ["AF", "ANTIVOX", "BKINDL", "COMP", "CWPITCH", "IF", "KEYSPD", "MICGAIN", "MONITOR_GAIN", "NOTCHF", "RIT", "SQL", "VOXDELAY", "VOXGAIN", "XIT"].sort()
+    );
+    expect(caps.levels.IF).toEqual({ min: -1200, max: 1200, step: 20 });
+    expect(caps.levels.RIT).toEqual({ min: -9999, max: 9999, step: 10 });
+    expect(caps.ctcssTones.slice(0, 3)).toEqual([670, 693, 719]);
+    expect(caps.ctcssTones).toContain(1000);
+    expect(caps.ctcssTones).toContain(2541);
+  });
+
+  it("drops degenerate level ranges and non-allow-listed levels", () => {
+    const caps = parseRigExtraCapabilities(FTDX3000_DUMP);
+    expect(caps.levels.AGC).toBeUndefined(); // 0..0/0
+    expect(caps.levels.ATT).toBeUndefined(); // handled by the ATT button
+    expect(caps.levels.RFPOWER).toBeUndefined(); // dedicated slider
+    expect(caps.levels.SWR).toBeUndefined(); // read-only meter
+  });
+
+  it("requires a level to be readable as well as settable", () => {
+    const caps = parseRigExtraCapabilities([
+      "Get level: AF(0.0..1.0/0.01)",
+      "Set level: AF(0.0..1.0/0.01) SQL(0.0..1.0/0.01)",
+    ]);
+    expect(Object.keys(caps.levels)).toEqual(["AF"]);
+  });
+
+  it("requires a func to be both gettable and settable", () => {
+    const caps = parseRigExtraCapabilities(["Get functions: VOX", "Set functions: VOX COMP"]);
+    expect(caps.funcs).toEqual(["VOX"]);
+  });
+
+  it("omits RIT/XIT offsets when the rig has no offset range or no matching func", () => {
+    const noRange = parseRigExtraCapabilities([
+      "Max RIT: -0.000kHz/+0.000kHz",
+      "Get functions: RIT",
+      "Set functions: RIT",
+    ]);
+    expect(noRange.levels.RIT).toBeUndefined();
+
+    const noFunc = parseRigExtraCapabilities([
+      "Max RIT: -9.999kHz/+9.999kHz",
+      "Get functions: VOX",
+      "Set functions: VOX",
+    ]);
+    expect(noFunc.levels.RIT).toBeUndefined();
+  });
+
+  it("only exposes a tone list when the rig has TONE or TSQL", () => {
+    const caps = parseRigExtraCapabilities([
+      "CTCSS: 67.0 100.0 Hz, 2 tones",
+      "Get functions: VOX",
+      "Set functions: VOX",
+    ]);
+    expect(caps.ctcssTones).toEqual([]);
+  });
+
+  it("returns empty capabilities for an empty dump", () => {
+    expect(parseRigExtraCapabilities([])).toEqual(emptyRigExtraCapabilities());
+  });
+});
+
+describe("supportedLevelNames", () => {
+  it("adds CTCSS when a tone list exists", () => {
+    const names = supportedLevelNames(parseRigExtraCapabilities(FTDX3000_DUMP));
+    expect(names).toContain("CTCSS");
+    expect(names).toContain("RIT");
+    expect(names).toContain("MICGAIN");
+  });
+});
+
+describe("watched controls", () => {
+  const caps = parseRigExtraCapabilities(FTDX3000_DUMP);
+
+  it("validates and normalises a client payload", () => {
+    expect(parseWatchedControls({ funcs: ["vox", "COMP", "vox", "bad name", 5], levels: ["micgain; q"] })).toEqual({
+      funcs: ["VOX", "COMP"],
+      levels: [],
+    });
+    expect(parseWatchedControls(null)).toEqual({ funcs: [], levels: [] });
+    expect(parseWatchedControls({ funcs: "VOX" })).toEqual({ funcs: [], levels: [] });
+  });
+
+  it("caps the list length", () => {
+    const many = Array.from({ length: 500 }, (_, i) => `F${i}`);
+    expect(parseWatchedControls({ funcs: many }).funcs).toHaveLength(64);
+  });
+
+  it("unions clients and ignores ones that never reported", () => {
+    const w = unionWatched([
+      { funcs: ["VOX"], levels: ["RIT"] },
+      undefined,
+      { funcs: ["COMP", "VOX"], levels: [] },
+    ]);
+    expect([...w.funcs].sort()).toEqual(["COMP", "VOX"]);
+    expect([...w.levels]).toEqual(["RIT"]);
+  });
+
+  it("polls nothing when nothing is watched", () => {
+    const none = unionWatched([]);
+    expect(funcsToPoll(caps, none)).toEqual([]);
+    expect(levelsToPoll(caps, none)).toEqual([]);
+  });
+
+  it("polls only watched items the rig supports", () => {
+    const w = unionWatched([{ funcs: ["VOX", "NOPE"], levels: ["MICGAIN", "CTCSS", "SWR"] }]);
+    expect(funcsToPoll(caps, w)).toEqual(["VOX"]);
+    expect(levelsToPoll(caps, w).sort()).toEqual(["CTCSS", "MICGAIN"]);
+  });
+});
+
+describe("level command builders", () => {
+  it("maps standard levels to L/l", () => {
+    expect(buildGetLevelCommand("MICGAIN")).toBe("l MICGAIN");
+    expect(buildSetLevelCommand("MICGAIN", 0.5)).toBe("L MICGAIN 0.5");
+  });
+
+  it("maps the pseudo-levels to their dedicated rigctld commands", () => {
+    expect(buildGetLevelCommand("RIT")).toBe("j");
+    expect(buildGetLevelCommand("XIT")).toBe("z");
+    expect(buildGetLevelCommand("CTCSS")).toBe("c");
+    expect(buildSetLevelCommand("RIT", 120.4)).toBe("J 120");
+    expect(buildSetLevelCommand("XIT", -50)).toBe("Z -50");
+    expect(buildSetLevelCommand("CTCSS", 1000)).toBe("C 1000");
+  });
+
+  it("rejects names and values that could alter the command", () => {
+    expect(buildGetLevelCommand("AF\nF 7000000")).toBeNull();
+    expect(buildSetLevelCommand("AF; q", 1)).toBeNull();
+    expect(buildSetLevelCommand("AF", "1\nT 1")).toBeNull();
+    expect(buildSetLevelCommand("AF", NaN)).toBeNull();
+    expect(buildSetLevelCommand("AF", "")).toBeNull();
+    expect(isValidControlName("MONITOR_GAIN")).toBe(true);
+    expect(isValidControlName("")).toBe(false);
+    expect(isValidControlName(42)).toBe(false);
+  });
+});
+
+describe("linkedFuncsToRefresh", () => {
+  it("refreshes TONE and TSQL together because they share one radio setting", () => {
+    expect(linkedFuncsToRefresh("TONE")).toEqual(["TONE", "TSQL"]);
+    expect(linkedFuncsToRefresh("tsql")).toEqual(["TONE", "TSQL"]);
+    expect(linkedFuncsToRefresh("CTCSS")).toEqual(["TONE", "TSQL"]);
+    expect(linkedFuncsToRefresh("VOX")).toEqual([]);
+  });
+});

@@ -8,6 +8,7 @@ import type {
   NbCapabilities,
   NrCapabilities,
   AnfCapabilities,
+  RigExtraCapabilities,
   RfPowerCapabilities,
   RfLevelCapabilities,
   ConsoleLog,
@@ -28,6 +29,8 @@ import CommandConsolePanel from "../panels/CommandConsolePanel";
 import RfLevelsPanel from "../panels/RfLevelsPanel";
 import { MeterHistoryChart } from "../panels/TabbedMeterPanel";
 import SwrProtectionControl from "../components/SwrProtectionControl";
+import PanelItemsSettings from "../components/PanelItemsSettings";
+import type { ItemPrefs } from "../hooks/useItemPrefs";
 import VfoPanel, { VfoCollapsedHeader } from "../panels/VfoPanel";
 import VideoFeedPanel, { VideoFeedHeaderActions } from "../panels/VideoFeedPanel";
 import { AudioFeedHeaderActions } from "../panels/AudioFeedPanel";
@@ -168,6 +171,10 @@ export interface CompactLayoutProps {
   nbCapabilities: NbCapabilities;
   nrCapabilities: NrCapabilities;
   anfCapabilities: AnfCapabilities;
+  rigExtraCapabilities: RigExtraCapabilities;
+  controlsPrefs: ItemPrefs;
+  rfLevelsPrefs: ItemPrefs;
+  handleSetLevel: (level: string, val: number) => void;
   localRFPower: number;
   rfPowerCapabilities: RfPowerCapabilities;
   rfLevelCapabilities: RfLevelCapabilities;
@@ -360,6 +367,10 @@ function CompactLayout({
   nbCapabilities,
   nrCapabilities,
   anfCapabilities,
+  rigExtraCapabilities,
+  controlsPrefs,
+  rfLevelsPrefs,
+  handleSetLevel,
   localRFPower,
   rfPowerCapabilities,
   rfLevelCapabilities,
@@ -671,7 +682,12 @@ function CompactLayout({
           <PanelChrome
             title="Controls"
             icon={<Zap size={12} />}
-            headerActions={<SwrProtectionControl socket={socket} settings={swrProtection} dense />}
+            headerActions={
+              <>
+                <SwrProtectionControl socket={socket} settings={swrProtection} dense />
+                <PanelItemsSettings variant="compact" caps={rigExtraCapabilities} controlsPrefs={controlsPrefs} />
+              </>
+            }
             isCollapsed={isCompactControlsCollapsed}
             setIsCollapsed={setIsCompactControlsCollapsed}
             className="shadow-lg"
@@ -690,6 +706,8 @@ function CompactLayout({
               nbCapabilities={nbCapabilities}
               nrCapabilities={nrCapabilities}
               anfCapabilities={anfCapabilities}
+              rigExtraCapabilities={rigExtraCapabilities}
+              visibilityOverrides={controlsPrefs.overrides}
               powerSupported={powerSupported}
               powerState={status.powerState ?? 'unknown'}
               poweringOn={poweringOn}
@@ -712,6 +730,7 @@ function CompactLayout({
         return (
           <PanelChrome
             title="RF Levels"
+            headerActions={<PanelItemsSettings variant="compact" caps={rigExtraCapabilities} rfLevelsPrefs={rfLevelsPrefs} />}
             isCollapsed={isCompactRFPowerCollapsed}
             setIsCollapsed={setIsCompactRFPowerCollapsed}
             className="shadow-lg"
@@ -737,6 +756,10 @@ function CompactLayout({
               setLocalNBLevel={setLocalNBLevel}
               nbCapabilities={nbCapabilities}
               isDraggingNB={isDraggingNB}
+              status={status}
+              rigExtraCapabilities={rigExtraCapabilities}
+              visibilityOverrides={rfLevelsPrefs.overrides}
+              handleSetLevel={handleSetLevel}
             />
           </PanelChrome>
         );
@@ -1041,6 +1064,7 @@ function CompactLayout({
     isCompactControlsCollapsed, isCompactRFPowerCollapsed,
     isTuning, swrProtection, tuneJustFinished, attenuatorLevels, preampLevels, agcLevels,
     nbCapabilities, nrCapabilities, anfCapabilities,
+    rigExtraCapabilities, controlsPrefs.overrides, rfLevelsPrefs.overrides, handleSetLevel,
     localRFPower, rfPowerCapabilities, rfLevelCapabilities, localRFLevel, localNRLevel, localNBLevel,
     potaPollRate, potaMaxAge, potaModeFilter, potaBandFilter,
     sotaPollRate, sotaMaxAge, sotaModeFilter, sotaBandFilter,

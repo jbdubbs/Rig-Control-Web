@@ -20,7 +20,7 @@ export function VideoFeedHeaderActions({
   enumerateVideoDevices,
   isElectronSource,
 }: VideoFeedHeaderActionsProps) {
-  const settingsIconSize = variant === "phone" ? 14 : 12;
+  const settingsIconSize = 13; // matches the Spectrum Scope panel gear
 
   const handleSettingsClick = () => {
     setIsVideoSettingsOpen(true);

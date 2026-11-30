@@ -1,7 +1,19 @@
 import React from "react";
-import { Mic, RefreshCw, Signal, Zap, Waves, Activity, Settings, Power, Loader2 } from "lucide-react";
+import { Mic, RefreshCw, Signal, Zap, Waves, Activity, Settings, Power, Loader2, AudioLines, Gauge, Headphones, Radio, Filter, Lock, ArrowLeftRight, Music, BellRing } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import { cn } from "../utils";
-import type { RigStatus, NbCapabilities, NrCapabilities, AnfCapabilities } from "../types";
+import type { RigStatus, NbCapabilities, NrCapabilities, AnfCapabilities, RigExtraCapabilities } from "../types";
+import { visibleButtons, formatCtcss, formatLevelValue, type ControlButtonDef, type VisibilityOverrides } from "../utils/controlsRegistry";
+
+// Icons and on-button labels for the configurable (non-builtin) buttons (#134).
+const REGISTRY_ICONS: Record<string, LucideIcon> = {
+  vox: AudioLines, proc: Gauge, mon: Headphones, fbkin: Radio, nb2: Waves, mn: Activity,
+  apf: Filter, lock: Lock, rit: ArrowLeftRight, xit: ArrowLeftRight, tone: Music, tsql: BellRing,
+};
+const REGISTRY_LABELS: Record<string, string> = {
+  vox: "VOX", proc: "PROC", mon: "MON", fbkin: "QSK", nb2: "NB2", mn: "MN",
+  apf: "APF", lock: "Lock", rit: "RIT", xit: "XIT", tone: "Tone", tsql: "TSQL",
+};
 
 export interface ControlsPanelProps {
   variant: "phone" | "compact";
@@ -15,6 +27,10 @@ export interface ControlsPanelProps {
   nbCapabilities: NbCapabilities;
   nrCapabilities: NrCapabilities;
   anfCapabilities: AnfCapabilities;
+  /** Extra functions/levels the rig supports (#134). */
+  rigExtraCapabilities: RigExtraCapabilities;
+  /** The user's show/hide choices for this layout's buttons. */
+  visibilityOverrides: VisibilityOverrides;
   powerSupported: boolean;
   powerState: 'on' | 'off' | 'unknown';
   poweringOn: boolean;
@@ -43,6 +59,8 @@ export default function ControlsPanel({
   nbCapabilities,
   nrCapabilities,
   anfCapabilities,
+  rigExtraCapabilities,
+  visibilityOverrides,
   powerSupported,
   powerState,
   poweringOn,
@@ -257,54 +275,83 @@ export default function ControlsPanel({
     );
   };
 
-  // Phone: button grids only, no outer box
+  const pttBtn = (extraClass = "") => (
+    <button
+      onClick={() => handleSetPTT(!status.ptt)}
+      disabled={!connected}
+      data-testid="controls-ptt-button"
+      className={cn(
+        isPhone ? btnBasePhone : btnBase, extraClass,
+        !connected && "opacity-50 cursor-not-allowed",
+        status.ptt ? "bg-red-500/20 border-red-500 text-red-500" : "bg-app border-line hover:border-emerald-500"
+      )}
+    >
+      <Mic size={isPhone ? 18 : iconSizeSmall} />
+      <span className={cn(labelClass, "uppercase font-bold leading-none")}>PTT</span>
+    </button>
+  );
+
+  // Value shown under the label of buttons whose function has a related setting (RF Levels panel).
+  const registrySubLabel = (def: ControlButtonDef): string | null => {
+    const levels = status.levels ?? {};
+    if (def.key === "rit" && levels.RIT !== undefined) return formatLevelValue("signedHz", levels.RIT);
+    if (def.key === "xit" && levels.XIT !== undefined) return formatLevelValue("signedHz", levels.XIT);
+    if ((def.key === "tone" || def.key === "tsql") && levels.CTCSS) return formatCtcss(levels.CTCSS);
+    return null;
+  };
+
+  // Generic on/off button for a configurable function (VOX, COMP, MON, ...).
+  const registryBtn = (def: ControlButtonDef, extraClass = "") => {
+    const Icon = REGISTRY_ICONS[def.key] ?? Settings;
+    const func = def.func!;
+    const active = status.funcs?.[func] === true;
+    const subLabel = registrySubLabel(def);
+    return (
+      <button
+        onClick={() => handleSetFunc(func, !active)}
+        disabled={!connected}
+        title={def.label}
+        data-testid={`controls-${def.key}-button`}
+        className={cn(
+          isPhone ? btnBasePhone : btnBase, extraClass,
+          !connected && "opacity-50 cursor-not-allowed",
+          active ? "bg-emerald-500/10 border-emerald-500 text-emerald-500" : "bg-app border-line hover:border-emerald-500"
+        )}
+      >
+        <Icon size={isPhone ? 16 : iconSizeSmall} />
+        <div className="flex flex-col items-center leading-none">
+          <span className={cn(labelClass, "uppercase font-bold")}>{REGISTRY_LABELS[def.key] ?? def.key}</span>
+          {subLabel && <span className={cn(subLabelClass, "font-bold opacity-80")} data-testid={`controls-${def.key}-sublabel`}>{subLabel}</span>}
+        </div>
+      </button>
+    );
+  };
+
+  const builtinButtons: Record<string, () => React.ReactNode> = {
+    power: powerBtn, ptt: pttBtn, tune: tuneBtn, atten: attenBtn, preamp: preampBtn,
+    nb: nbBtn, anf: anfBtn, agc: agcBtn, nr: nrBtn,
+  };
+
+  const buttons = visibleButtons(variant, visibilityOverrides, rigExtraCapabilities).map((def) => (
+    <React.Fragment key={def.key}>
+      {def.builtin ? builtinButtons[def.key]?.() : registryBtn(def)}
+    </React.Fragment>
+  ));
+
+  // Phone: button grids only, no outer box. Rows of four, as separate grids so the parent's
+  // row gap is unchanged from when the rows were fixed.
   if (isPhone) {
+    const rows: React.ReactNode[][] = [];
+    for (let i = 0; i < buttons.length; i += 4) rows.push(buttons.slice(i, i + 4));
     return (
       <>
-        <div className="grid grid-cols-4 gap-2">
-          {powerBtn()}
-          {tuneBtn()}
-          {attenBtn()}
-          {preampBtn()}
-        </div>
-        <div className="grid grid-cols-4 gap-2">
-          {nbBtn()}
-          {agcBtn()}
-          {anfBtn()}
-          {nrBtn()}
-        </div>
+        {rows.map((row, i) => (
+          <div key={i} className="grid grid-cols-4 gap-2">{row}</div>
+        ))}
       </>
     );
   }
 
   // Compact: headless content (chrome provided by PanelChrome in layout)
-  if (variant === "compact") {
-
-    return (
-      <div className="grid grid-cols-3 gap-2 h-full content-start">
-        {powerBtn()}
-        <button
-          onClick={() => handleSetPTT(!status.ptt)}
-          disabled={!connected}
-          data-testid="controls-ptt-button"
-          className={cn(
-            btnBase,
-            !connected && "opacity-50 cursor-not-allowed",
-            status.ptt ? "bg-red-500/20 border-red-500 text-red-500" : "bg-app border-line hover:border-emerald-500"
-          )}
-        >
-          <Mic size={16} />
-          <span className="text-xs uppercase font-bold leading-none">PTT</span>
-        </button>
-        {tuneBtn()}
-        {attenBtn()}
-        {preampBtn()}
-        {nbBtn()}
-        {anfBtn()}
-        {agcBtn()}
-        {nrBtn()}
-      </div>
-    );
-  }
-
+  return <div className="grid grid-cols-3 gap-2 h-full content-start">{buttons}</div>;
 }

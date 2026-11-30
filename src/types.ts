@@ -81,6 +81,10 @@ export interface RigStatus {
   nrLevel: number;
   anf: boolean;
   tuner: boolean;
+  /** On/off state of the configurable-controls functions (VOX, COMP, MON, ...), keyed by Hamlib func name. */
+  funcs?: Record<string, boolean>;
+  /** Values of the configurable-controls levels (MICGAIN, RIT, CTCSS, ...), keyed by level name. */
+  levels?: Record<string, number>;
   alc: number;
   powerMeter: number;
   vdd: number;
@@ -171,6 +175,14 @@ export interface NrCapabilities {
 
 export interface AnfCapabilities {
   supported: boolean;
+}
+
+/** Extra functions/levels the connected rig supports (#134); mirrors server/rigCaps.ts. */
+export interface RigExtraCapabilities {
+  funcs: string[];
+  levels: Record<string, CapabilityRange>;
+  /** CTCSS tones in tenths of Hz (1000 = 100.0 Hz). */
+  ctcssTones: number[];
 }
 
 export interface RfPowerCapabilities {

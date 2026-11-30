@@ -8,6 +8,7 @@ import type {
   NbCapabilities,
   NrCapabilities,
   AnfCapabilities,
+  RigExtraCapabilities,
   RfPowerCapabilities,
   RfLevelCapabilities,
   ConsoleLog,
@@ -39,6 +40,8 @@ const ComboSpotSettingsModal = lazy(() => import("../modals/ComboSpotSettingsMod
 const DxSpotSettingsModal = lazy(() => import("../modals/DxSpotSettingsModal"));
 import ControlsPanel from "../panels/ControlsPanel";
 import SwrProtectionControl from "../components/SwrProtectionControl";
+import PanelItemsSettings from "../components/PanelItemsSettings";
+import type { ItemPrefs } from "../hooks/useItemPrefs";
 import TabbedMeterPanel, {
   TabbedMeterHeaderContent,
 } from "../panels/TabbedMeterPanel";
@@ -123,6 +126,10 @@ export interface PhoneLayoutProps {
   nbCapabilities: NbCapabilities;
   nrCapabilities: NrCapabilities;
   anfCapabilities: AnfCapabilities;
+  rigExtraCapabilities: RigExtraCapabilities;
+  controlsPrefs: ItemPrefs;
+  rfLevelsPrefs: ItemPrefs;
+  handleSetLevel: (level: string, val: number) => void;
   localRFPower: number;
   rfPowerCapabilities: RfPowerCapabilities;
   rfLevelCapabilities: RfLevelCapabilities;
@@ -353,6 +360,10 @@ function PhoneLayout({
   nbCapabilities,
   nrCapabilities,
   anfCapabilities,
+  rigExtraCapabilities,
+  controlsPrefs,
+  rfLevelsPrefs,
+  handleSetLevel,
   localRFPower,
   rfPowerCapabilities,
   rfLevelCapabilities,
@@ -657,7 +668,12 @@ function PhoneLayout({
           <PanelChrome
             title="Quick Controls"
             icon={<Zap size={12} />}
-            headerActions={<SwrProtectionControl socket={socket} settings={swrProtection} />}
+            headerActions={
+              <>
+                <SwrProtectionControl socket={socket} settings={swrProtection} />
+                <PanelItemsSettings variant="phone" caps={rigExtraCapabilities} controlsPrefs={controlsPrefs} rfLevelsPrefs={rfLevelsPrefs} />
+              </>
+            }
             isCollapsed={isPhoneQuickControlsCollapsed}
             setIsCollapsed={setIsPhoneQuickControlsCollapsed}
             bodyClassName="p-3 flex flex-col gap-4"
@@ -675,6 +691,8 @@ function PhoneLayout({
               nbCapabilities={nbCapabilities}
               nrCapabilities={nrCapabilities}
               anfCapabilities={anfCapabilities}
+              rigExtraCapabilities={rigExtraCapabilities}
+              visibilityOverrides={controlsPrefs.overrides}
               powerSupported={powerSupported}
               powerState={status.powerState ?? 'unknown'}
               poweringOn={poweringOn}
@@ -710,6 +728,10 @@ function PhoneLayout({
                 setLocalNBLevel={setLocalNBLevel}
                 nbCapabilities={nbCapabilities}
                 isDraggingNB={isDraggingNB}
+                status={status}
+                rigExtraCapabilities={rigExtraCapabilities}
+                visibilityOverrides={rfLevelsPrefs.overrides}
+                handleSetLevel={handleSetLevel}
               />
             </div>
           </PanelChrome>

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { usePersistedCollapsed } from "./usePersistedCollapsed";
+import { useItemPrefs } from "./useItemPrefs";
 
 export function usePanelState(callsign = "") {
   const ns = (key: string) =>
@@ -7,6 +8,12 @@ export function usePanelState(callsign = "") {
   const [showSetupModal, setShowSetupModal] = useState(false);
   const [phoneMeterTab, setPhoneMeterTab] = useState<'signal' | 'swr' | 'alc'>('signal');
   const [activeMeter, setActiveMeter] = useState<'signal' | 'swr' | 'alc' | 'vdd'>('signal');
+
+  // Which Controls buttons / RF Levels sliders are shown (#134). Separate per layout, like collapse state.
+  const compactControlsPrefs = useItemPrefs(ns, "compact-controls-items", callsign);
+  const phoneControlsPrefs = useItemPrefs(ns, "phone-controls-items", callsign);
+  const compactRfLevelsPrefs = useItemPrefs(ns, "compact-rflevels-items", callsign);
+  const phoneRfLevelsPrefs = useItemPrefs(ns, "phone-rflevels-items", callsign);
 
   const [isCompactVFOCollapsed, setIsCompactVFOCollapsed] = usePersistedCollapsed(ns, "compact-vfo-collapsed", "vfo-collapsed", true, callsign);
   const [isPhoneVFOCollapsed, setIsPhoneVFOCollapsed] = usePersistedCollapsed(ns, "phone-vfo-collapsed", "vfo-collapsed", true, callsign);
@@ -55,6 +62,8 @@ export function usePanelState(callsign = "") {
     showSetupModal, setShowSetupModal,
     phoneMeterTab, setPhoneMeterTab,
     activeMeter, setActiveMeter,
+    compactControlsPrefs, phoneControlsPrefs,
+    compactRfLevelsPrefs, phoneRfLevelsPrefs,
     isCompactVFOCollapsed, setIsCompactVFOCollapsed,
     isPhoneVFOCollapsed, setIsPhoneVFOCollapsed,
     isCompactVideoCollapsed, setIsCompactVideoCollapsed,

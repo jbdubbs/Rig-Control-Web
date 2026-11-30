@@ -219,6 +219,11 @@ export const NAMESPACED_KEYS = [
   "compact-smeter-collapsed",
   "compact-controls-collapsed",
   "compact-rfpower-collapsed",
+  // Which Controls buttons / RF Levels sliders are shown (useItemPrefs, #134)
+  "compact-controls-items",
+  "phone-controls-items",
+  "compact-rflevels-items",
+  "phone-rflevels-items",
   "phone-meter-collapsed",
   "phone-quickcontrols-collapsed",
   "compact-pota-spots-collapsed",

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Socket } from "socket.io-client";
-import type { RigctldSettings } from "../types";
+import type { RigctldSettings, RigExtraCapabilities } from "../types";
+import { EMPTY_RIG_EXTRA_CAPABILITIES } from "../utils/controlsRegistry";
 
 interface UseRigctldOptions {
   socket: Socket | null;
@@ -71,6 +72,7 @@ export function useRigctld({ socket }: UseRigctldOptions) {
   const [nbCapabilities, setNbCapabilities] = useState({ supported: false, levelSupported: false, range: { min: 0, max: 1, step: 0.1 } });
   const [nrCapabilities, setNrCapabilities] = useState({ supported: false, levelSupported: false, range: { min: 0, max: 1, step: 0.066667 } });
   const [anfCapabilities, setAnfCapabilities] = useState({ supported: false });
+  const [rigExtraCapabilities, setRigExtraCapabilities] = useState<RigExtraCapabilities>(EMPTY_RIG_EXTRA_CAPABILITIES);
   const [rfPowerCapabilities, setRfPowerCapabilities] = useState({ range: { min: 0, max: 1, step: 0.01 } });
   const [rfLevelCapabilities, setRfLevelCapabilities] = useState({ supported: false, range: { min: 0, max: 1, step: 0.1 } });
 
@@ -150,6 +152,10 @@ export function useRigctld({ socket }: UseRigctldOptions) {
       setRigctldSettings(prev => ({ ...prev, nrSupported: data.supported, nrLevelSupported: data.levelSupported, nrLevelRange: data.range }));
     };
 
+    const onRigExtraCapabilities = (data: RigExtraCapabilities) => {
+      setRigExtraCapabilities({ funcs: data?.funcs ?? [], levels: data?.levels ?? {}, ctcssTones: data?.ctcssTones ?? [] });
+    };
+
     const onAnfCapabilities = (data: { supported: boolean }) => {
       setAnfCapabilities(data);
       setRigctldSettings(prev => ({ ...prev, anfSupported: data.supported }));
@@ -178,6 +184,7 @@ export function useRigctld({ socket }: UseRigctldOptions) {
     socket.on("nb-capabilities", onNbCapabilities);
     socket.on("nr-capabilities", onNrCapabilities);
     socket.on("anf-capabilities", onAnfCapabilities);
+    socket.on("rig-extra-capabilities", onRigExtraCapabilities);
     socket.on("rfpower-capabilities", onRfpowerCapabilities);
     socket.on("rflevel-capabilities", onRflevelCapabilities);
 
@@ -195,6 +202,7 @@ export function useRigctld({ socket }: UseRigctldOptions) {
       socket.off("nb-capabilities", onNbCapabilities);
       socket.off("nr-capabilities", onNrCapabilities);
       socket.off("anf-capabilities", onAnfCapabilities);
+      socket.off("rig-extra-capabilities", onRigExtraCapabilities);
       socket.off("rfpower-capabilities", onRfpowerCapabilities);
       socket.off("rflevel-capabilities", onRflevelCapabilities);
     };
@@ -233,6 +241,7 @@ export function useRigctld({ socket }: UseRigctldOptions) {
     nbCapabilities,
     nrCapabilities,
     anfCapabilities,
+    rigExtraCapabilities,
     rfPowerCapabilities,
     rfLevelCapabilities,
     // Refs

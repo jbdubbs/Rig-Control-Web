@@ -6,6 +6,18 @@ import type { ServerContext } from "./context.ts";
 import { vlogRig as vlog, vlogWsjtx, ts } from "./vlog.ts";
 import { startRigctld } from "./rigctld.ts";
 import { evaluateSwrTrip, advanceTuneWindow, openTuneWindow } from "./swrProtection.ts";
+import {
+  parseRigExtraCapabilities,
+  supportedLevelNames,
+  parseWatchedControls,
+  unionWatched,
+  funcsToPoll,
+  levelsToPoll,
+  buildGetLevelCommand,
+  buildSetLevelCommand,
+  linkedFuncsToRefresh,
+  isValidControlName,
+} from "./rigCaps.ts";
 
 // Hamlib's Yaesu newcat backend (dual-receiver rigs like the FTDX3000/5000/101/10) and some
 // Icom dual-receiver rigs (IC-9700, IC-905, IC-7610, IC-7850/7851) report the current VFO as
@@ -233,6 +245,7 @@ async function probeDumpCaps(ctx: ServerContext): Promise<string> {
 
 export function parseDumpCapsIntoContext(dump: string, ctx: ServerContext): void {
   const lines = dump.split('\n');
+  ctx.rigExtraCaps = parseRigExtraCapabilities(lines);
 
   const preampLine = lines.find(l => l.trim().startsWith('Preamp:'));
   ctx.rigctldSettings.preampCapabilities = preampLine
@@ -318,6 +331,7 @@ function emitCapabilities(ctx: ServerContext): void {
   ctx.io.emit("rfpower-capabilities", { range: ctx.rigctldSettings.rfPowerRange });
   ctx.io.emit("rflevel-capabilities", { supported: ctx.rigctldSettings.rfLevelSupported, range: ctx.rigctldSettings.rfLevelRange });
   ctx.io.emit("anf-capabilities", { supported: ctx.rigctldSettings.anfSupported });
+  ctx.io.emit("rig-extra-capabilities", ctx.rigExtraCaps);
   ctx.io.emit("spectrum-supported", ctx.spectrumSupported);
 }
 
@@ -674,6 +688,24 @@ export async function tripSwrProtection(ctx: ServerContext, swr: number): Promis
   ctx.io.emit("swr-trip", trip);
 }
 
+// Union of what every connected client is showing in its Controls / RF Levels panels.
+function getWatchedControls(ctx: ServerContext) {
+  return unionWatched(
+    Array.from(ctx.io.sockets.sockets.values()).map((s) => s.data?.watchedControls)
+  );
+}
+
+// Reads one configurable-controls level into `levels`. A failed or non-numeric read keeps the
+// previous value (some rigs reject these in certain modes, e.g. CTCSS outside FM).
+async function pollExtraLevel(ctx: ServerContext, name: string, levels: Record<string, number>): Promise<void> {
+  const cmd = buildGetLevelCommand(name);
+  if (!cmd) return;
+  const raw = await sendToRig(ctx, cmd, true).catch(() => null);
+  if (raw === null) return;
+  const n = parseFloat(raw);
+  if (Number.isFinite(n)) levels[name] = n;
+}
+
 export async function pollRig(ctx: ServerContext): Promise<void> {
   if (ctx.powerState === 'off') {
     // A set-power(true) request runs its own dedicated get_powerstat confirmation loop against
@@ -758,6 +790,11 @@ export async function pollRig(ctx: ServerContext): Promise<void> {
     let anf = ctx.lastStatus.anf;
     let tuner = ctx.lastStatus.tuner;
     let vdd = ctx.lastStatus.vdd;
+    // Configurable-controls state (#134). Copied so a failed read leaves the previous value.
+    const funcs = { ...(ctx.lastStatus.funcs ?? {}) };
+    const levels = { ...(ctx.lastStatus.levels ?? {}) };
+    // Only what some client is actually showing is read (see set-watched-controls).
+    const watched = getWatchedControls(ctx);
 
     if (isSlowPoll) {
       if (ctx.visibleMeters.includes('vdd')) {
@@ -786,6 +823,13 @@ export async function pollRig(ctx: ServerContext): Promise<void> {
       anf = (await sendToRig(ctx, "u ANF", true).catch(() => "0")) === "1";
       tuner = (await sendToRig(ctx, "u TUNER", true).catch(() => "0")) === "1";
 
+      for (const f of funcsToPoll(ctx.rigExtraCaps, watched)) {
+        funcs[f] = (await sendToRig(ctx, `u ${f}`, true).catch(() => funcs[f] ? "1" : "0")) === "1";
+      }
+      for (const name of levelsToPoll(ctx.rigExtraCaps, watched)) {
+        await pollExtraLevel(ctx, name, levels);
+      }
+
       if (ctx.powerSupported) {
         const ps = await sendToRig(ctx, "get_powerstat", true).catch(() => null);
         if (ps !== null && ps.trim() === "0") {
@@ -810,7 +854,20 @@ export async function pollRig(ctx: ServerContext): Promise<void> {
       if (pending.has('rfpower')) rfpower = parseFloat(await sendToRig(ctx, "l RFPOWER", true).catch(() => String(rfpower)));
       if (pending.has('rfLevel')) rflevel = parseFloat(await sendToRig(ctx, "l RF", true).catch(() => String(rflevel)));
       if (pending.has('tuner')) tuner = (await sendToRig(ctx, "u TUNER", true).catch(() => tuner ? "1" : "0")) === "1";
+      for (const key of pending) {
+        if (key.startsWith('func:')) {
+          const f = key.slice(5);
+          funcs[f] = (await sendToRig(ctx, `u ${f}`, true).catch(() => funcs[f] ? "1" : "0")) === "1";
+        } else if (key.startsWith('level:')) {
+          await pollExtraLevel(ctx, key.slice(6), levels);
+        }
+      }
     }
+
+    // Drop values nobody shows any more, so a stale reading never lingers (or reappears when the
+    // item is enabled again before its fresh read arrives).
+    for (const f of Object.keys(funcs)) if (!watched.funcs.has(f)) delete funcs[f];
+    for (const l of Object.keys(levels)) if (!watched.levels.has(l)) delete levels[l];
 
     ctx.lastStatus = {
       frequency,
@@ -836,6 +893,8 @@ export async function pollRig(ctx: ServerContext): Promise<void> {
       nrLevel,
       anf,
       tuner,
+      funcs,
+      levels,
       powerState: ctx.powerState,
       powerPending: ctx.lastStatus.powerPending,
       timestamp: now,
@@ -1150,6 +1209,7 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
   });
 
   socket.on("set-func", async ({ func, state }) => {
+    if (!isValidControlName(func)) return;
     try {
       await sendToRig(ctx, `U ${func} ${state ? "1" : "0"}`, true, true);
       const key = func.toLowerCase() === "tuner" ? "tuner" :
@@ -1160,6 +1220,16 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
         ctx.lastStatus = { ...ctx.lastStatus, [key]: state };
         ctx.io.emit("rig-status", ctx.lastStatus);
         ctx.pendingQuickPolls.add(key);
+      } else if (ctx.rigExtraCaps.funcs.includes(func.toUpperCase())) {
+        const name = func.toUpperCase();
+        ctx.lastStatus = { ...ctx.lastStatus, funcs: { ...(ctx.lastStatus.funcs ?? {}), [name]: !!state } };
+        ctx.io.emit("rig-status", ctx.lastStatus);
+        ctx.pendingQuickPolls.add(`func:${name}`);
+        // TONE and TSQL share one radio setting, so the other one may have just turned off.
+        const watched = getWatchedControls(ctx);
+        for (const linked of linkedFuncsToRefresh(name)) {
+          if (funcsToPoll(ctx.rigExtraCaps, watched).includes(linked)) ctx.pendingQuickPolls.add(`func:${linked}`);
+        }
       }
     } catch (err) {
       socket.emit("rig-op-error", `Failed to set ${func}`);
@@ -1167,8 +1237,10 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
   });
 
   socket.on("set-level", async ({ level, val }) => {
+    const cmd = buildSetLevelCommand(level, val);
+    if (!cmd) return;
     try {
-      await sendToRig(ctx, `L ${level} ${val}`, true, true);
+      await sendToRig(ctx, cmd, true, true);
       const key = level.toLowerCase() === "rfpower" ? "rfpower" :
                   level.toLowerCase() === "rf" ? "rfLevel" :
                   level.toLowerCase() === "agc" ? "agc" :
@@ -1180,6 +1252,16 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
         ctx.lastStatus = { ...ctx.lastStatus, [key]: parseFloat(val) };
         ctx.io.emit("rig-status", ctx.lastStatus);
         ctx.pendingQuickPolls.add(key);
+      } else if (supportedLevelNames(ctx.rigExtraCaps).includes(level.toUpperCase())) {
+        const name = level.toUpperCase();
+        ctx.lastStatus = { ...ctx.lastStatus, levels: { ...(ctx.lastStatus.levels ?? {}), [name]: parseFloat(val) } };
+        ctx.io.emit("rig-status", ctx.lastStatus);
+        ctx.pendingQuickPolls.add(`level:${name}`);
+        // Setting a CTCSS tone also switches tone encode on.
+        const watched = getWatchedControls(ctx);
+        for (const linked of linkedFuncsToRefresh(name)) {
+          if (funcsToPoll(ctx.rigExtraCaps, watched).includes(linked)) ctx.pendingQuickPolls.add(`func:${linked}`);
+        }
       }
     } catch (err) {
       socket.emit("rig-op-error", `Failed to set ${level}`);
@@ -1471,6 +1553,22 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
     ctx.swrTrip = null;
     swrOverCount = 0;
     ctx.io.emit("swr-trip-cleared");
+  });
+
+  // Each client reports which configurable functions/levels its panels show. Stored per socket, so
+  // it disappears with the connection and the poll covers the union of everyone connected. Every
+  // report is read right away (it only changes when the user edits the panels or capabilities
+  // arrive), rather than waiting up to a slow-poll cycle for a newly shown item to fill in.
+  socket.on("set-watched-controls", (payload: unknown) => {
+    const next = parseWatchedControls(payload);
+    socket.data.watchedControls = { funcs: new Set(next.funcs), levels: new Set(next.levels) };
+    for (const f of next.funcs) {
+      if (ctx.rigExtraCaps.funcs.includes(f)) ctx.pendingQuickPolls.add(`func:${f}`);
+    }
+    const supported = supportedLevelNames(ctx.rigExtraCaps);
+    for (const l of next.levels) {
+      if (supported.includes(l)) ctx.pendingQuickPolls.add(`level:${l}`);
+    }
   });
 
   socket.on("set-visible-meters", (meters: string[]) => {
