@@ -403,14 +403,15 @@ describe('connect-rig while the server link is already up (#140)', () => {
     const ctx = createInitialContext({ emit: (ev: string, p: unknown) => { emitted.push([ev, p]); } } as any, '/base', '/data');
     ctx.isConnected = true;
     ctx.rigConfig = { host: '127.0.0.1', port: 4532 };
-    ctx.vfoSupported = false;
+    ctx.vfoSupported = true;
+    ctx.vfoReadable = false; // IC-7300-like: can select a VFO, can't read it back
     ctx.powerSupported = true;
 
     expect(isAlreadyConnectedTo(ctx, '127.0.0.1', 4532)).toBe(true);
     expect(isAlreadyConnectedTo(ctx, '127.0.0.1', 4533)).toBe(false);
 
     connectToRig(ctx, '127.0.0.1', 4532);
-    expect(emitted).toEqual([['rig-connected', { host: '127.0.0.1', port: 4532, vfoSupported: false, powerSupported: true }]]);
+    expect(emitted).toEqual([['rig-connected', { host: '127.0.0.1', port: 4532, vfoSupported: true, vfoReadable: false, splitSupported: true, powerSupported: true }]]);
   });
 });
 
@@ -475,12 +476,144 @@ describe('socket handlers for #140', () => {
     const { ctx, handlers, emitted } = await setup();
     ctx.isConnected = true;
     ctx.rigConfig = { host: '127.0.0.1', port: 4532 };
-    ctx.vfoSupported = false;
+    ctx.vfoSupported = true;
+    ctx.vfoReadable = false;
     ctx.powerSupported = true;
     handlers.get('connect-rig')!({ host: '127.0.0.1', port: 4532 });
-    expect(ctx.vfoSupported).toBe(false);
+    expect(ctx.vfoSupported).toBe(true);
+    expect(ctx.vfoReadable).toBe(false);
     expect(ctx.powerSupported).toBe(true);
-    expect(emitted).toContainEqual(['rig-connected', { host: '127.0.0.1', port: 4532, vfoSupported: false, powerSupported: true }]);
+    expect(emitted).toContainEqual(['rig-connected', { host: '127.0.0.1', port: 4532, vfoSupported: true, vfoReadable: false, splitSupported: true, powerSupported: true }]);
     expect(emitted.some(([ev]) => ev === 'rig-status')).toBe(true);
+  });
+});
+
+// ---- VFO B / SPLIT on radios that can select a VFO but cannot read it (#140 follow-up) ----------
+const VFO_FLAGS_IC7300 = 'Can set VFO:\tY\nCan get VFO:\tN\nCan set Split VFO:\tY\nCan get Split VFO:\tY\n';
+const VFO_FLAGS_IC706 = 'Can set VFO:\tY\nCan get VFO:\tN\nCan set Split VFO:\tY\nCan get Split VFO:\tN\n';
+const VFO_FLAGS_FT891 = 'Can set VFO:\tN\nCan get VFO:\tN\nCan set Split VFO:\tY\nCan get Split VFO:\tY\n';
+const VFO_FLAGS_FT710 = 'Can set VFO:\tY\nCan get VFO:\tY\nCan set Split VFO:\tY\nCan get Split VFO:\tY\n';
+
+describe('VFO capabilities from dump_caps (#140 follow-up)', () => {
+  const parse = (flags: string, vfoReadable: boolean) => {
+    const ctx = createInitialContext({} as any, '/base', '/nonexistent-agc-dir');
+    ctx.vfoReadable = vfoReadable;
+    ctx.vfoSupported = vfoReadable; // what the v probe leaves behind
+    parseDumpCapsIntoContext(`Model name:\tX\nMfg name:\tY\n${flags}Get functions: NB\n`, ctx);
+    return ctx;
+  };
+
+  it('offers VFO B and split on an IC-7300 even though v fails', () => {
+    const ctx = parse(VFO_FLAGS_IC7300, false);
+    expect([ctx.vfoSupported, ctx.vfoReadable, ctx.splitSupported, ctx.splitReadable]).toEqual([true, false, true, true]);
+  });
+
+  it('offers split without reading it back when the rig can set but not get split', () => {
+    const ctx = parse(VFO_FLAGS_IC706, false);
+    expect([ctx.vfoSupported, ctx.splitSupported, ctx.splitReadable]).toEqual([true, true, false]);
+  });
+
+  it('keeps VFO B and split off for a rig that cannot select a VFO (FT-891)', () => {
+    const ctx = parse(VFO_FLAGS_FT891, false);
+    expect([ctx.vfoSupported, ctx.splitSupported, ctx.splitReadable]).toEqual([false, false, false]);
+  });
+
+  it('changes nothing for a rig whose VFO can be read (FT-710)', () => {
+    const ctx = parse(VFO_FLAGS_FT710, true);
+    expect([ctx.vfoSupported, ctx.vfoReadable, ctx.splitSupported, ctx.splitReadable]).toEqual([true, true, true, true]);
+  });
+
+  it('falls back to the old rule when dump_caps has no VFO lines', () => {
+    expect(parse('', false).vfoSupported).toBe(false);
+    expect(parse('', true).vfoSupported).toBe(true);
+  });
+
+  it('shows the VFO RigControl last selected, not the reset default, after reconnecting', () => {
+    const ctx = createInitialContext({} as any, '/base', '/nonexistent-agc-dir');
+    ctx.vfoReadable = false;
+    ctx.trackedVfo = 'VFOB';
+    parseDumpCapsIntoContext(`Model name:\tIC-7300\nMfg name:\tIcom\n${VFO_FLAGS_IC7300}`, ctx);
+    expect(ctx.lastStatus.vfo).toBe('VFOB');
+  });
+});
+
+describe('VFO and split handlers on a rig that cannot read the VFO (#140 follow-up)', () => {
+  async function setup(flags: { vfoReadable: boolean; vfoSupported?: boolean; splitSupported?: boolean; splitReadable?: boolean }) {
+    const { registerRigCommHandlers } = await import('./rigComm.ts');
+    const emitted: Array<[string, unknown]> = [];
+    const ctx = createInitialContext({ emit: (ev: string, p: unknown) => { emitted.push([ev, p]); } } as any, '/base', '/nonexistent-agc-dir');
+    Object.assign(ctx, { vfoSupported: true, splitSupported: true, splitReadable: false, ...flags });
+    const handlers = new Map<string, (...a: any[]) => any>();
+    const socket = {
+      data: {},
+      on: (ev: string, fn: (...a: any[]) => any) => { handlers.set(ev, fn); },
+      emit: (ev: string, p: unknown) => { emitted.push([ev, p]); },
+    } as any;
+    registerRigCommHandlers(socket, ctx);
+    return { ctx, handlers, emitted };
+  }
+  const answers = (cmd: string) => {
+    if (cmd === 'f') return ok('7074000');
+    if (cmd === 'm') return ok('USB\n2400');
+    if (cmd === 's') return ok('1\nVFOA');
+    return ok();
+  };
+
+  it('set-vfo sends V and refreshes f/m, never the unsupported v, and remembers the VFO', async () => {
+    const { ctx, handlers } = await setup({ vfoReadable: false });
+    const rig = attachFakeRig(ctx, answers);
+    await handlers.get('set-vfo')!('VFOB');
+    expect(rig.sent).toEqual(['V VFOB', 'f', 'm']);
+    expect(ctx.trackedVfo).toBe('VFOB');
+    expect(ctx.lastStatus.vfo).toBe('VFOB');
+    expect(ctx.lastStatus.frequency).toBe('7074000');
+  });
+
+  it('set-vfo still reads the VFO back on a rig that can report it', async () => {
+    const { ctx, handlers } = await setup({ vfoReadable: true, splitReadable: true });
+    const rig = attachFakeRig(ctx, (cmd) => (cmd === 'v' ? ok('VFOB') : ok()));
+    await handlers.get('set-vfo')!('VFOB');
+    expect(rig.sent).toEqual(['V VFOB', 'v']);
+    expect(ctx.trackedVfo).toBe('VFOA'); // only unreadable rigs are tracked
+  });
+
+  it('set-vfo does nothing when the rig cannot select a VFO', async () => {
+    const { ctx, handlers } = await setup({ vfoReadable: false, vfoSupported: false });
+    const rig = attachFakeRig(ctx, answers);
+    await handlers.get('set-vfo')!('VFOB');
+    expect(rig.sent).toEqual([]);
+  });
+
+  it('set-split-vfo records the request when split cannot be read back', async () => {
+    const { ctx, handlers } = await setup({ vfoReadable: false, splitReadable: false });
+    const rig = attachFakeRig(ctx, answers);
+    await handlers.get('set-split-vfo')!({ split: 1, txVFO: 'VFOB' });
+    expect(rig.sent).toEqual(['S 1 VFOB']);
+    expect(ctx.lastStatus.isSplit).toBe(true);
+    expect(ctx.lastStatus.txVFO).toBe('VFOB');
+  });
+
+  it('set-split-vfo reads split back when the rig can report it', async () => {
+    const { ctx, handlers } = await setup({ vfoReadable: false, splitReadable: true });
+    const rig = attachFakeRig(ctx, answers);
+    await handlers.get('set-split-vfo')!({ split: 1, txVFO: 'VFOB' });
+    expect(rig.sent).toEqual(['S 1 VFOB', 's']);
+    expect(ctx.lastStatus.isSplit).toBe(true);
+    expect(ctx.lastStatus.txVFO).toBe('VFOA');
+  });
+
+  it('set-split-vfo does nothing when split is not offered', async () => {
+    const { ctx, handlers } = await setup({ vfoReadable: false, splitSupported: false });
+    const rig = attachFakeRig(ctx, answers);
+    await handlers.get('set-split-vfo')!({ split: 1, txVFO: 'VFOB' });
+    expect(rig.sent).toEqual([]);
+  });
+
+  it('a refused V is an operation error and leaves the tracked VFO alone', async () => {
+    const { ctx, handlers, emitted } = await setup({ vfoReadable: false });
+    attachFakeRig(ctx, () => null);
+    await handlers.get('set-vfo')!('VFOB');
+    expect(ctx.trackedVfo).toBe('VFOA');
+    expect(emitted).toContainEqual(['rig-op-error', 'Failed to set VFO']);
   });
 });

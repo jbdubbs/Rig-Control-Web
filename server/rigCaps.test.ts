@@ -16,6 +16,8 @@ import {
   nbLevelScale,
   nbToHamlib,
   nbFromHamlib,
+  parseVfoCaps,
+  resolveVfoSupport,
 } from "./rigCaps.ts";
 
 // Trimmed from `rigctl -m 1037 --dump-caps` (FTDX-3000, Hamlib 5.0.0~git).
@@ -227,5 +229,33 @@ describe("NB level scaling (issue #140)", () => {
     expect(nbFromHamlib(0.3, 0.1)).toBe(3);
     expect(nbFromHamlib(1, 0.1)).toBe(10);
     expect(nbFromHamlib(0.0039, 0.1)).toBe(0.039);
+  });
+});
+
+describe("VFO capability resolution (#140 follow-up)", () => {
+  // Flag lines copied from `rigctld -m N -u` of the bundled Hamlib.
+  const flags = (setV: string, getV: string, setS: string, getS: string) =>
+    [`Can set VFO:\t${setV}`, `Can get VFO:\t${getV}`, `Can set Split VFO:\t${setS}`, `Can get Split VFO:\t${getS}`];
+
+  it("parses the four flags and tolerates missing lines", () => {
+    expect(parseVfoCaps(flags("Y", "N", "Y", "Y"))).toEqual({ canSetVfo: true, canGetVfo: false, canSetSplit: true, canGetSplit: true });
+    expect(parseVfoCaps([])).toEqual({ canSetVfo: null, canGetVfo: null, canSetSplit: null, canGetSplit: null });
+  });
+
+  it("does not mix up 'Can set VFO' with 'Can set Split VFO'", () => {
+    expect(parseVfoCaps(["Can set Split VFO:\tY"]).canSetVfo).toBeNull();
+  });
+
+  it.each([
+    ["IC-7300 / MK2 (set Y, get N, split Y/Y)", false, flags("Y", "N", "Y", "Y"), [true, false, true, true]],
+    ["IC-706 (split can be set, not read)", false, flags("Y", "N", "Y", "N"), [true, false, true, false]],
+    ["FT-891 (cannot set VFO)", false, flags("N", "N", "Y", "Y"), [false, false, false, false]],
+    ["FT-710 (everything readable)", true, flags("Y", "Y", "Y", "Y"), [true, true, true, true]],
+    ["a get-only rig such as FT-600 (v works)", true, flags("N", "Y", "N", "N"), [true, true, true, true]],
+    ["no VFO lines, v fails", false, [], [false, false, false, false]],
+    ["no VFO lines, v works", true, [], [true, true, true, true]],
+  ])("%s", (_name, readable, lines, expected) => {
+    const r = resolveVfoSupport(readable as boolean, parseVfoCaps(lines as string[]));
+    expect([r.vfoSupported, r.vfoReadable, r.splitSupported, r.splitReadable]).toEqual(expected);
   });
 });

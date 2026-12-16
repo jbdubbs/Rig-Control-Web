@@ -366,6 +366,8 @@ export default function App() {
     connected,
     uiConnected,
     vfoSupported,
+    vfoReadable,
+    splitSupported,
     host, setHost,
     port, setPort,
     status, setStatus,
@@ -1028,6 +1030,9 @@ export default function App() {
           <PhoneLayout
             status={status}
             connected={effectivelyConnected}
+            vfoSupported={vfoSupported}
+            splitSupported={splitSupported}
+            vfoReadable={vfoReadable}
             powerSupported={powerSupported}
             poweringOn={poweringOn}
             knownPoweredOff={rigConnecting?.knownPoweredOff === true}
@@ -1222,6 +1227,8 @@ export default function App() {
             availableModes={availableModes}
             socket={socket}
             vfoSupported={vfoSupported}
+            splitSupported={splitSupported}
+            vfoReadable={vfoReadable}
             powerSupported={powerSupported}
             poweringOn={poweringOn}
             knownPoweredOff={rigConnecting?.knownPoweredOff === true}

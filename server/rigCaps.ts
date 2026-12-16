@@ -6,6 +6,8 @@
 // dedicated status fields and are intentionally absent. Keep these in step with
 // src/utils/controlsRegistry.ts (the frontend filters again against its own registry).
 
+import type { ServerContext } from "./context.ts";
+
 export interface LevelRange {
   min: number;
   max: number;
@@ -264,4 +266,88 @@ export function nbToHamlib(uiValue: number, scale: number): number {
 export function nbFromHamlib(hamlibValue: number, scale: number): number {
   if (!Number.isFinite(hamlibValue)) return hamlibValue;
   return Math.round((hamlibValue / scale) * 1e4) / 1e4;
+}
+
+/** The VFO/split lines of `dump_caps`. `null` means the line was not present. */
+export interface VfoCaps {
+  canSetVfo: boolean | null;
+  canGetVfo: boolean | null;
+  canSetSplit: boolean | null;
+  canGetSplit: boolean | null;
+}
+
+export function parseVfoCaps(lines: string[]): VfoCaps {
+  const flag = (prefix: string): boolean | null => {
+    const line = findLine(lines, prefix);
+    if (!line) return null;
+    const v = line.trim().slice(prefix.length).trim().toUpperCase();
+    return v === "Y" ? true : v === "N" ? false : null;
+  };
+  return {
+    canSetVfo: flag("Can set VFO:"),
+    canGetVfo: flag("Can get VFO:"),
+    canSetSplit: flag("Can set Split VFO:"),
+    canGetSplit: flag("Can get Split VFO:"),
+  };
+}
+
+export interface VfoSupport {
+  /** VFO B can be selected. */
+  vfoSupported: boolean;
+  /** The active VFO can be read back (`v` works). */
+  vfoReadable: boolean;
+  /** The SPLIT button works. */
+  splitSupported: boolean;
+  /** Split on/off can be read back (`s` works). */
+  splitReadable: boolean;
+}
+
+/**
+ * Which VFO and split controls to offer (#140). A rig that cannot report its active VFO (the
+ * IC-7300 family and most other Icoms: the radio has no such CI-V command, so Hamlib has no
+ * get_vfo) can still select VFO A/B and use split, so the `v` probe alone must not turn the
+ * controls off. Never disables anything the readable-VFO rule enabled before. Without
+ * `Can set VFO` in dump_caps the old rule applies.
+ */
+export function resolveVfoSupport(readable: boolean, caps: VfoCaps): VfoSupport {
+  if (readable || caps.canSetVfo === null) {
+    return { vfoSupported: readable, vfoReadable: readable, splitSupported: readable, splitReadable: readable };
+  }
+  const vfoSupported = caps.canSetVfo === true;
+  return {
+    vfoSupported,
+    vfoReadable: false,
+    splitSupported: vfoSupported && caps.canSetSplit === true,
+    splitReadable: vfoSupported && caps.canGetSplit === true,
+  };
+}
+
+/**
+ * Parses the VFO/split flags and stores the resolved controls on the context. Called from both
+ * capability parsers (socket dump_caps and the `rigctld -u` fallback), after the `v` probe has set
+ * `ctx.vfoReadable`.
+ */
+export function applyVfoCaps(ctx: ServerContext, lines: string[]): void {
+  ctx.vfoCaps = parseVfoCaps(lines);
+  const r = resolveVfoSupport(ctx.vfoReadable, ctx.vfoCaps);
+  ctx.vfoSupported = r.vfoSupported;
+  ctx.splitSupported = r.splitSupported;
+  ctx.splitReadable = r.splitReadable;
+  // A rig that can't report its VFO is shown on the one RigControl last selected (VFO A to begin
+  // with, as Hamlib assumes), instead of the reset default.
+  if (!ctx.vfoReadable && ctx.vfoSupported) {
+    ctx.lastStatus = { ...ctx.lastStatus, vfo: ctx.trackedVfo };
+  }
+}
+
+/** The payload every `rig-connected` emit carries, so no site can leave a capability flag out. */
+export function rigConnectedPayload(ctx: ServerContext, host: string, port: number) {
+  return {
+    host,
+    port,
+    vfoSupported: ctx.vfoSupported,
+    vfoReadable: ctx.vfoReadable,
+    splitSupported: ctx.splitSupported,
+    powerSupported: ctx.powerSupported,
+  };
 }

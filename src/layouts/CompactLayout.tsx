@@ -89,6 +89,8 @@ export interface CompactLayoutProps {
   callsign?: string;
   socket: Socket | null;
   vfoSupported: boolean;
+  splitSupported: boolean;
+  vfoReadable: boolean;
 
   // VFO
   isPhoneVFOCollapsed: boolean;
@@ -303,6 +305,8 @@ function CompactLayout({
   availableModes,
   socket,
   vfoSupported,
+  splitSupported,
+  vfoReadable,
   callsign = "",
   isPhoneVFOCollapsed,
   setIsPhoneVFOCollapsed,
@@ -513,7 +517,7 @@ function CompactLayout({
         const vfoProps = {
           connected, status, vfoStep, setVfoStep,
           inputVfoA, setInputVfoA, inputVfoB, setInputVfoB,
-          vfoSupported, adjustVfoFrequency, handleSetVFO, handleToggleSplit,
+          vfoSupported, splitSupported, vfoReadable, adjustVfoFrequency, handleSetVFO, handleToggleSplit,
           handleSetFreq, localMode, availableModes, handleSetMode, handleSetBw,
           bandwidth: status?.bandwidth || "2400",
           bwDisabled,
@@ -1053,7 +1057,7 @@ function CompactLayout({
     return renderPanelByType(item.panelType, item);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    status, connected, availableModes, socket, vfoSupported,
+    status, connected, availableModes, socket, vfoSupported, splitSupported, vfoReadable,
     isPhoneVFOCollapsed,
     vfoStep, inputVfoA, inputVfoB, localMode,
     history, activeMeter, isCompactSMeterCollapsed,

@@ -60,3 +60,26 @@ describe('useRigControl operation errors (#140)', () => {
     expect(result.current.connected).toBe(false);
   });
 });
+
+describe('useRigControl VFO capability flags (#140 follow-up)', () => {
+  it('reads vfoSupported, vfoReadable and splitSupported from rig-connected', () => {
+    const { socket, result } = setup();
+    act(() => { socket.receive('rig-connected', { vfoSupported: true, vfoReadable: false, splitSupported: false }); });
+    expect(result.current.vfoSupported).toBe(true);
+    expect(result.current.vfoReadable).toBe(false);
+    expect(result.current.splitSupported).toBe(false);
+  });
+
+  it('treats a missing flag as supported, as before', () => {
+    const { socket, result } = setup();
+    act(() => { socket.receive('rig-connected', {}); });
+    expect([result.current.vfoSupported, result.current.vfoReadable, result.current.splitSupported]).toEqual([true, true, true]);
+  });
+
+  it('resets the flags on disconnect', () => {
+    const { socket, result } = setup();
+    act(() => { socket.receive('rig-connected', { vfoSupported: false, vfoReadable: false, splitSupported: false }); });
+    act(() => { socket.receive('rig-disconnected'); });
+    expect([result.current.vfoSupported, result.current.vfoReadable, result.current.splitSupported]).toEqual([true, true, true]);
+  });
+});

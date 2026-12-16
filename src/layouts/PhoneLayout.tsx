@@ -58,6 +58,9 @@ export interface PhoneLayoutProps {
   // Core rig state
   status: RigStatus;
   connected: boolean;
+  vfoSupported: boolean;
+  splitSupported: boolean;
+  vfoReadable: boolean;
   availableModes: string[];
   socket: Socket | null;
   callsign?: string;
@@ -304,6 +307,9 @@ export function computeSwappedPositions(
 function PhoneLayout({
   status,
   connected,
+  vfoSupported,
+  splitSupported,
+  vfoReadable,
   availableModes,
   socket,
   callsign = "",
@@ -554,6 +560,9 @@ function PhoneLayout({
               variant="phone"
               connected={connected}
               status={status}
+              vfoSupported={vfoSupported}
+              splitSupported={splitSupported}
+              vfoReadable={vfoReadable}
               vfoStep={vfoStep}
               setVfoStep={setVfoStep}
               inputVfoA={inputVfoA}

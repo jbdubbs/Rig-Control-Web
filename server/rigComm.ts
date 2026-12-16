@@ -17,6 +17,8 @@ import {
   buildSetLevelCommand,
   linkedFuncsToRefresh,
   isValidControlName,
+  applyVfoCaps,
+  rigConnectedPayload,
   nbToHamlib,
   nbFromHamlib,
 } from "./rigCaps.ts";
@@ -344,6 +346,7 @@ export function parseDumpCapsIntoContext(dump: string, ctx: ServerContext): void
   }
 
   applyRigIdentity(ctx, lines);
+  applyVfoCaps(ctx, lines);
 }
 
 function emitCapabilities(ctx: ServerContext): void {
@@ -404,10 +407,14 @@ export async function probeVfoCapability(ctx: ServerContext): Promise<void> {
   try {
     const result = await sendToRig(ctx, "v", true);
     ctx.vfoSupported = true;
-    vlog(`VFO supported (reported: ${result})`);
+    ctx.vfoReadable = true;
+    vlog(`VFO readable (reported: ${result})`);
   } catch (err) {
+    // Provisional: dump_caps (applyVfoCaps) re-enables VFO B / split for rigs that can select a VFO
+    // but cannot report it, like the IC-7300 (#140).
     ctx.vfoSupported = false;
-    vlog("VFO not supported or probe failed; disabling VFO B and split:", err);
+    ctx.vfoReadable = false;
+    vlog("VFO cannot be read (v failed); dump_caps decides whether VFO B and split are offered:", err);
     try {
       await sendToRig(ctx, "f", true);
     } catch {
@@ -556,12 +563,7 @@ async function onPowerOn(ctx: ServerContext): Promise<void> {
         console.warn("[SPECTRUM] Failed to enable spectrum output:", err);
       }
     }
-    ctx.io.emit("rig-connected", {
-      host: ctx.rigConfig.host,
-      port: ctx.rigConfig.port,
-      vfoSupported: ctx.vfoSupported,
-      powerSupported: ctx.powerSupported,
-    });
+    ctx.io.emit("rig-connected", rigConnectedPayload(ctx, ctx.rigConfig.host, ctx.rigConfig.port));
   }
 
   if (ctx.spectrumSettings.enabled && ctx.spectrumSettings.source === "ft4222") {
@@ -862,8 +864,12 @@ async function pollRig(ctx: ServerContext): Promise<void> {
       rfpower = parseFloat(await sendToRig(ctx, "l RFPOWER", true));
       rflevel = parseFloat(await sendToRig(ctx, "l RF", true).catch(() => "0"));
       agc = await readAgc(ctx, "6");
-      if (ctx.vfoSupported) {
+      if (ctx.vfoReadable) {
         vfo = normalizeVfoName(await sendToRig(ctx, "v", true));
+      } else if (ctx.vfoSupported) {
+        vfo = ctx.trackedVfo; // the radio can't report it; this is the VFO we last selected
+      }
+      if (ctx.vfoReadable || ctx.splitReadable) {
         const splitInfo = await sendToRig(ctx, "s", true);
         const [isSplitStr, txVFOStr] = splitInfo.split("\n");
         isSplit = isSplitStr === "1";
@@ -985,6 +991,10 @@ export function startPolling(ctx: ServerContext): void {
 
 export function resetRigState(ctx: ServerContext): void {
   ctx.vfoSupported = true;
+  ctx.vfoReadable = true;
+  ctx.splitSupported = true;
+  ctx.splitReadable = true;
+  ctx.vfoCaps = null;
   ctx.powerSupported = false;
   ctx.powerState = 'unknown';
   ctx.powerOpInProgress = false;
@@ -1048,7 +1058,7 @@ export function connectToRig(ctx: ServerContext, host: string, port: number, soc
     vlog(`Already connected to rigctld at ${host}:${port}. Informing client.`);
     // Carry the capability flags: the client treats a missing vfoSupported as "supported", which
     // enabled VFO B / SPLIT on rigs without get_vfo (#140).
-    const payload = { host, port, vfoSupported: ctx.vfoSupported, powerSupported: ctx.powerSupported };
+    const payload = rigConnectedPayload(ctx, host, port);
     if (socket) {
       socket.emit("rig-connected", payload);
     } else {
@@ -1133,7 +1143,7 @@ export function connectToRig(ctx: ServerContext, host: string, port: number, soc
           ? { vfo: persistedOff!.vfo, frequency: persistedOff!.frequency }
           : {}),
       };
-      ctx.io.emit("rig-connected", { host, port, vfoSupported: ctx.vfoSupported, powerSupported: true });
+      ctx.io.emit("rig-connected", { ...rigConnectedPayload(ctx, host, port), powerSupported: true });
       ctx.io.emit("rig-status", ctx.lastStatus);
       startPolling(ctx);
       return;
@@ -1149,7 +1159,7 @@ export function connectToRig(ctx: ServerContext, host: string, port: number, soc
       return;
     }
     ctx.autoReconnectStartedAt = null;
-    ctx.io.emit("rig-connected", { host, port, vfoSupported: ctx.vfoSupported, powerSupported: ctx.powerSupported });
+    ctx.io.emit("rig-connected", rigConnectedPayload(ctx, host, port));
     if (ctx.spectrumSettings.enabled && ctx.spectrumSupported) {
       try {
         await sendToRig(ctx, "U SPECTRUM 1", true);
@@ -1636,8 +1646,19 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
     if (!ctx.vfoSupported) return;
     try {
       await sendToRig(ctx, `V ${vfo}`, true, true);
-      const confirmedVfo = normalizeVfoName(await sendToRig(ctx, "v", true, true));
-      ctx.lastStatus = { ...ctx.lastStatus, vfo: confirmedVfo };
+      if (ctx.vfoReadable) {
+        const confirmedVfo = normalizeVfoName(await sendToRig(ctx, "v", true, true));
+        ctx.lastStatus = { ...ctx.lastStatus, vfo: confirmedVfo };
+      } else {
+        // The radio can't say which VFO is selected (IC-7300 family), so trust the command and
+        // remember it, as Hamlib does, then refresh what the newly selected VFO holds.
+        const selected = normalizeVfoName(String(vfo));
+        if (selected === "VFOA" || selected === "VFOB") ctx.trackedVfo = selected;
+        const frequency = await sendToRig(ctx, "f", true, true);
+        const modeBw = await sendToRig(ctx, "m", true, true);
+        const [mode, bandwidth] = modeBw.split("\n");
+        ctx.lastStatus = { ...ctx.lastStatus, vfo: ctx.trackedVfo, frequency, mode, bandwidth };
+      }
       ctx.io.emit("rig-status", ctx.lastStatus);
     } catch (err) {
       socket.emit("rig-op-error", "Failed to set VFO");
@@ -1645,12 +1666,17 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
   });
 
   socket.on("set-split-vfo", async ({ split, txVFO }) => {
-    if (!ctx.vfoSupported) return;
+    if (!ctx.splitSupported) return;
     try {
       await sendToRig(ctx, `S ${split} ${txVFO}`, true, true);
-      const splitInfo = await sendToRig(ctx, "s", true, true);
-      const [isSplitStr, confirmedTxVFO] = splitInfo.split("\n");
-      ctx.lastStatus = { ...ctx.lastStatus, isSplit: isSplitStr === "1", txVFO: confirmedTxVFO ? normalizeVfoName(confirmedTxVFO) : "VFOB" };
+      if (ctx.vfoReadable || ctx.splitReadable) {
+        const splitInfo = await sendToRig(ctx, "s", true, true);
+        const [isSplitStr, confirmedTxVFO] = splitInfo.split("\n");
+        ctx.lastStatus = { ...ctx.lastStatus, isSplit: isSplitStr === "1", txVFO: confirmedTxVFO ? normalizeVfoName(confirmedTxVFO) : "VFOB" };
+      } else {
+        // Split can be set but not read back on this radio: remember what was asked for.
+        ctx.lastStatus = { ...ctx.lastStatus, isSplit: Number(split) === 1, txVFO: normalizeVfoName(String(txVFO)) };
+      }
       ctx.io.emit("rig-status", ctx.lastStatus);
     } catch (err) {
       socket.emit("rig-op-error", "Failed to set split VFO");
@@ -1672,7 +1698,7 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
       const frequency = await sendToRig(ctx, "f", true, true);
       const modeBw = await sendToRig(ctx, "m", true, true);
       const [mode, bandwidth] = modeBw.split("\n");
-      if (ctx.vfoSupported) {
+      if (ctx.vfoReadable) {
         const vfo = normalizeVfoName(await sendToRig(ctx, "v", true, true));
         ctx.lastStatus = { ...ctx.lastStatus, frequency, mode, bandwidth, vfo };
       } else {

@@ -5,7 +5,7 @@ import dgram from "dgram";
 import { Server } from "socket.io";
 import { ChildProcess } from "child_process";
 import type { AuthenticatedSocket } from "./authTypes.ts";
-import type { RigExtraCapabilities } from "./rigCaps.ts";
+import type { RigExtraCapabilities, VfoCaps } from "./rigCaps.ts";
 import type { AgcOffMode, SavedSlots } from "./agcOff.ts";
 import { emptyRigExtraCapabilities } from "./rigCaps.ts";
 
@@ -215,7 +215,17 @@ export interface ServerContext {
   isConnected: boolean;
   autoReconnect: boolean;
   autoReconnectStartedAt: number | null;
+  /** VFO B can be selected (not "the active VFO can be read": see vfoReadable). */
   vfoSupported: boolean;
+  /** `v` works. Rigs like the IC-7300 can select A/B but cannot report the active one (#140). */
+  vfoReadable: boolean;
+  splitSupported: boolean;
+  splitReadable: boolean;
+  /** From dump_caps; null until parsed. */
+  vfoCaps: VfoCaps | null;
+  /** Active VFO as RigControl last set it, for rigs that cannot report it. Mirrors Hamlib's own
+   *  software tracking; kept across app reconnects, reset when rigctld is (re)started. */
+  trackedVfo: string;
   powerSupported: boolean;
   powerState: 'on' | 'off' | 'unknown';
   powerOpInProgress: boolean;
@@ -522,6 +532,11 @@ export function createInitialContext(io: Server, baseDir: string, dataDir: strin
     autoReconnect: false,
     autoReconnectStartedAt: null,
     vfoSupported: true,
+    vfoReadable: true,
+    splitSupported: true,
+    splitReadable: true,
+    vfoCaps: null,
+    trackedVfo: "VFOA",
     powerSupported: false,
     powerState: 'unknown',
     powerOpInProgress: false,

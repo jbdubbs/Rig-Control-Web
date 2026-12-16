@@ -43,21 +43,55 @@ test.describe('IC-7300 quirks (#140)', () => {
     await dummy.stop();
   });
 
-  test('a refused TUNE shows an error but stays connected, and VFO B / SPLIT stay disabled', async ({ page }) => {
+  test('a refused TUNE shows an error but stays connected', async ({ page }) => {
     await page.goto('/');
     await connectToDummy(page, proxied);
 
-    const vfoB = page.getByRole('button', { name: 'VFO B', exact: true });
-    const split = page.getByRole('button', { name: 'SPLIT', exact: true });
-    await expect(vfoB).toBeDisabled({ timeout: 10_000 });
-    await expect(split).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'VFO B', exact: true })).toBeEnabled({ timeout: 10_000 });
 
     await page.getByTestId('controls-tune-button').click();
     await expect(page.getByText('Failed to execute VFO operation: TUNE')).toBeVisible({ timeout: 10_000 });
-    // Still connected: rig controls stay enabled and the capability probe result is untouched.
+    // Still connected: rig controls stay enabled, and the VFO controls keep working.
     await expect(page.getByTestId('controls-tune-button')).toBeEnabled();
-    await expect(vfoB).toBeDisabled();
-    await expect(split).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'VFO B', exact: true })).toBeEnabled();
+
+    await disconnectFromDummy(page);
+  });
+
+  test('VFO B and SPLIT work although the radio cannot report its VFO', async ({ page }) => {
+    await page.goto('/');
+    await connectToDummy(page, proxied);
+
+    const vReads = () => proxy.sent.filter((c) => c === 'v').length;
+    const vfoA = page.getByRole('button', { name: 'VFO A', exact: true });
+    const vfoB = page.getByRole('button', { name: 'VFO B', exact: true });
+    const split = page.getByRole('button', { name: 'SPLIT', exact: true });
+    await expect(vfoB).toBeEnabled({ timeout: 10_000 });
+    await expect(split).toBeEnabled();
+    const probeReads = vReads(); // the connect probe; nothing after it may ask the radio for the VFO
+    // The reason the buttons would otherwise look odd is explained on hover.
+    await expect(vfoB).toHaveAttribute('title', /tracks the active VFO/);
+
+    // Select VFO B: the radio gets it, no error shows, and it is still B after the next polls
+    // (the server must not fall back to a VFO it cannot read).
+    await vfoB.click();
+    await expect.poll(() => proxy.vfo(), { timeout: 10_000 }).toBe('VFOB');
+    await expect(page.getByText('Failed to set VFO')).toHaveCount(0);
+    await expect(vfoB).toHaveClass(/bg-blue-500 /, { timeout: 10_000 });
+    await page.waitForTimeout(5000);
+    await expect(vfoB).toHaveClass(/bg-blue-500 /);
+    expect(vReads()).toBe(probeReads);
+
+    // Split on, then off. The radio keeps the state; the button follows it.
+    await split.click();
+    await expect.poll(() => proxy.split().on, { timeout: 10_000 }).toBe(true);
+    await expect(split).toHaveClass(/bg-red-500 text-white/, { timeout: 10_000 });
+    await split.click();
+    await expect.poll(() => proxy.split().on, { timeout: 10_000 }).toBe(false);
+    await expect(page.getByText(/Failed to set (split )?VFO/)).toHaveCount(0);
+
+    await vfoA.click();
+    await expect.poll(() => proxy.vfo(), { timeout: 10_000 }).toBe('VFOA');
 
     await disconnectFromDummy(page);
   });

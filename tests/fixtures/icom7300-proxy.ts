@@ -10,6 +10,10 @@ export interface Icom7300Proxy {
   agcSeconds(): number;
   /** Current NB level as the "radio" holds it (Hamlib units, 0..1). */
   nbLevel(): number;
+  /** The VFO the "radio" has selected (set by `V`). */
+  vfo(): string;
+  /** Split state as the "radio" holds it (set by `S`). */
+  split(): { on: boolean; txVfo: string };
   stop(): Promise<void>;
 }
 
@@ -18,7 +22,7 @@ export interface Icom7300Proxy {
  * reproduce what the IC-7300 driver does, so this answers those commands itself and forwards
  * the rest to the real rigctld:
  *   - `dump_caps`: the real IC-7300 dump from the bundled rigctld (`-m 3073 -u`): Mfg Icom, NB 0..10, AGC_TIME
- *   - `v`: RPRT -11 (the IC-7300 driver has no get_vfo)
+ *   - `v`: RPRT -11 (the IC-7300 driver has no get_vfo), while `V` (select VFO) and `S`/`s` (split) work
  *   - `G TUNE`: refused, as when the radio is outside its transmit bands
  *   - `L AGC 0`: refused (the radio has no OFF on 16 12); other speeds are stored
  *   - `L AGC_TIME x` / `l AGC_TIME`: one stateful slot, quantized like Hamlib's table
@@ -34,6 +38,8 @@ export async function startIcom7300Proxy(
   let agc = opts.initialAgc ?? 2;
   let seconds = opts.initialSeconds ?? 0.5;
   let nb = 0;
+  let vfo = 'VFOA';
+  let split = { on: false, txVfo: 'VFOB' };
   const sent: string[] = [];
   const sockets = new Set<net.Socket>();
 
@@ -41,6 +47,15 @@ export async function startIcom7300Proxy(
     let m: RegExpMatchArray | null;
     if (cmd === 'dump_caps') return `dump_caps:\n${dump}\nRPRT 0\n`;
     if (cmd === 'v') return 'get_vfo:\nRPRT -11\n';
+    if ((m = cmd.match(/^V (VFO[AB])$/))) {
+      vfo = m[1];
+      return `set_vfo: ${vfo}\nRPRT 0\n`;
+    }
+    if ((m = cmd.match(/^S ([01]) (VFO[AB])$/))) {
+      split = { on: m[1] === '1', txVfo: m[2] };
+      return 'set_split_vfo:\nRPRT 0\n';
+    }
+    if (cmd === 's') return `get_split_vfo: VFO\nSplit: ${split.on ? 1 : 0}\nTX VFO: ${split.txVfo}\nRPRT 0\n`;
     if (cmd === 'G TUNE') return 'vfo_op: TUNE\nRPRT -9\n';
     if (cmd === 'l AGC') return `get_level: AGC\n${agc}\nRPRT 0\n`;
     if ((m = cmd.match(/^L AGC (\d+)$/))) {
@@ -107,6 +122,8 @@ export async function startIcom7300Proxy(
     sent,
     agcSeconds: () => seconds,
     nbLevel: () => nb,
+    vfo: () => vfo,
+    split: () => split,
     stop: () =>
       new Promise<void>((resolve) => {
         for (const s of sockets) s.destroy();

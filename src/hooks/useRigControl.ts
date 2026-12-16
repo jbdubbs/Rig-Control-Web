@@ -47,6 +47,9 @@ export function useRigControl({
   // ── State ─────────────────────────────────────────────────────────────────
   const [connected, setConnected] = useState(false);
   const [vfoSupported, setVfoSupported] = useState(true);
+  // The radio can report which VFO is active (false: RigControl tracks it, e.g. IC-7300).
+  const [vfoReadable, setVfoReadable] = useState(true);
+  const [splitSupported, setSplitSupported] = useState(true);
   const [powerSupported, setPowerSupported] = useState(false);
   const [host, setHost] = useState(() => localStorage.getItem("last-host") || "127.0.0.1");
   const [port, setPort] = useState(() => parseInt(localStorage.getItem("last-port") || "4532"));
@@ -468,11 +471,13 @@ export function useRigControl({
       }
     };
 
-    const onRigConnected = ({ vfoSupported: vfoSup, powerSupported: powerSup }: { vfoSupported?: boolean; powerSupported?: boolean } = {}) => {
-      console.log("[RIG] Connected successfully, vfoSupported:", vfoSup !== false, "powerSupported:", powerSup === true);
+    const onRigConnected = ({ vfoSupported: vfoSup, vfoReadable: vfoRead, splitSupported: splitSup, powerSupported: powerSup }: { vfoSupported?: boolean; vfoReadable?: boolean; splitSupported?: boolean; powerSupported?: boolean } = {}) => {
+      console.log("[RIG] Connected successfully, vfoSupported:", vfoSup !== false, "vfoReadable:", vfoRead !== false, "splitSupported:", splitSup !== false, "powerSupported:", powerSup === true);
       setRigConnecting(null);
       setConnected(true);
       setVfoSupported(vfoSup !== false);
+      setVfoReadable(vfoRead !== false);
+      setSplitSupported(splitSup !== false);
       setPowerSupported(powerSup === true);
       setError(null);
       socket.emit("set-autoconnect-eligible", true);
@@ -486,6 +491,8 @@ export function useRigControl({
       setRigConnecting(null);
       setConnected(false);
       setVfoSupported(true);
+      setVfoReadable(true);
+      setSplitSupported(true);
       if (isAutoconnectAttempt.current) {
         socket.emit("set-autoconnect-eligible", false);
         isAutoconnectAttempt.current = false;
@@ -649,6 +656,8 @@ export function useRigControl({
     effectivelyConnected,
     uiConnected,
     vfoSupported,
+    vfoReadable,
+    splitSupported,
     powerSupported,
     // Server-authoritative: true only while the server is actually waiting on the radio to
     // confirm power-on, and shared identically across every connected client (see rigComm.ts's

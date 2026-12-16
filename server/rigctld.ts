@@ -6,7 +6,7 @@ import type { ServerContext } from "./context.ts";
 import { vlogRig as vlog } from "./vlog.ts";
 import { sanitizePttSettings, CM108_AUTO, type PttType } from "./ptt.ts";
 import { resolveCm108Path } from "./hidraw.ts";
-import { parseRigExtraCapabilities } from "./rigCaps.ts";
+import { parseRigExtraCapabilities, applyVfoCaps } from "./rigCaps.ts";
 import { applyRigIdentity } from "./agcOff.ts";
 
 // Hamlib's Dummy rigs (1 = Dummy, 6 = Dummy No VFO) have no serial port; the usual stand-in for
@@ -276,6 +276,7 @@ export function fetchRadioCapabilities(ctx: ServerContext, rigNumber: string): P
       }
 
       applyRigIdentity(ctx, lines);
+      applyVfoCaps(ctx, lines);
 
       resolve(true);
     });
@@ -347,6 +348,8 @@ async function startRigctldInternal(ctx: ServerContext): Promise<void> {
 
   vlog(`Starting rigctld: ${rigctldPath} ${args.join(" ")}`);
 
+  // A fresh rigctld process assumes VFO A again (its Hamlib state starts over).
+  ctx.trackedVfo = "VFOA";
   ctx.rigctldProcess = spawn(rigctldPath, args, { detached: false });
 
   ctx.rigctldStatus = "running";

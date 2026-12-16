@@ -16,7 +16,12 @@ export interface VfoPanelProps {
   setInputVfoA: React.Dispatch<React.SetStateAction<string>>;
   inputVfoB: string;
   setInputVfoB: React.Dispatch<React.SetStateAction<string>>;
+  /** VFO B can be selected. */
   vfoSupported?: boolean;
+  /** SPLIT can be used. */
+  splitSupported?: boolean;
+  /** The radio reports its active VFO; when false RigControl tracks it. */
+  vfoReadable?: boolean;
   adjustVfoFrequency: (targetVfo: "A" | "B", direction: 1 | -1) => void;
   handleSetVFO: (vfo: string) => void;
   handleToggleSplit: () => void;
@@ -139,22 +144,27 @@ interface VfoButtonGroupProps {
   status: RigStatus;
   connected: boolean;
   vfoSupported: boolean;
+  splitSupported: boolean;
+  vfoReadable: boolean;
   handleSetVFO: (vfo: string) => void;
   handleToggleSplit: () => void;
 }
 
-function VfoButtonGroup({ size, status, connected, vfoSupported, handleSetVFO, handleToggleSplit }: VfoButtonGroupProps) {
+function VfoButtonGroup({ size, status, connected, vfoSupported, splitSupported, vfoReadable, handleSetVFO, handleToggleSplit }: VfoButtonGroupProps) {
   const isCompact = size === "compact";
   const btnClass = cn(
     "font-bold uppercase transition-all",
     isCompact ? "px-3 py-1 rounded text-xs" : "px-3 py-1.5 rounded-lg text-xs"
   );
   const bDisabled = !connected || !vfoSupported;
+  const splitDisabled = !connected || !splitSupported;
+  const trackedTitle = vfoReadable ? undefined : "RigControl tracks the active VFO for this radio; pressing A/B on the radio itself is not detected.";
   return (
     <div className={cn("flex items-center", isCompact ? "gap-2" : "gap-1.5")}>
       <button
         onClick={() => handleSetVFO("VFOA")}
         disabled={!connected}
+        title={trackedTitle}
         className={cn(
           btnClass,
           !connected && "opacity-50 cursor-not-allowed",
@@ -166,6 +176,7 @@ function VfoButtonGroup({ size, status, connected, vfoSupported, handleSetVFO, h
       <button
         onClick={() => handleSetVFO("VFOB")}
         disabled={bDisabled}
+        title={trackedTitle}
         className={cn(
           btnClass,
           bDisabled && "opacity-50 cursor-not-allowed",
@@ -176,10 +187,11 @@ function VfoButtonGroup({ size, status, connected, vfoSupported, handleSetVFO, h
       >{isCompact ? "VFO B" : "B"}</button>
       <button
         onClick={handleToggleSplit}
-        disabled={bDisabled}
+        disabled={splitDisabled}
+        title={trackedTitle}
         className={cn(
           btnClass,
-          bDisabled && "opacity-50 cursor-not-allowed",
+          splitDisabled && "opacity-50 cursor-not-allowed",
           status.isSplit ? "bg-red-500 text-white border border-red-500" : "bg-red-500/10 text-red-500 border border-red-500/30 hover:bg-red-500/20"
         )}
       >SPLIT</button>
@@ -334,6 +346,8 @@ export default function VfoPanel({
   inputVfoB,
   setInputVfoB,
   vfoSupported = true,
+  splitSupported = true,
+  vfoReadable = true,
   adjustVfoFrequency,
   handleSetVFO,
   handleToggleSplit,
@@ -362,6 +376,8 @@ export default function VfoPanel({
             status={status}
             connected={connected}
             vfoSupported={vfoSupported}
+            splitSupported={splitSupported}
+            vfoReadable={vfoReadable}
             handleSetVFO={handleSetVFO}
             handleToggleSplit={handleToggleSplit}
           />
@@ -415,10 +431,9 @@ export default function VfoPanel({
           size="phone"
           status={status}
           connected={connected}
-          // PhoneLayout never wires up real vfoSupported capability detection (only
-          // CompactLayout does), so this always resolves to the prop's `true` default —
-          // preserved here explicitly rather than silently changed by this extraction.
-          vfoSupported={true}
+          vfoSupported={vfoSupported}
+          splitSupported={splitSupported}
+          vfoReadable={vfoReadable}
           handleSetVFO={handleSetVFO}
           handleToggleSplit={handleToggleSplit}
         />
