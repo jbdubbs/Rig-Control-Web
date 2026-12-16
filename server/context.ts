@@ -6,6 +6,7 @@ import { Server } from "socket.io";
 import { ChildProcess } from "child_process";
 import type { AuthenticatedSocket } from "./authTypes.ts";
 import type { RigExtraCapabilities } from "./rigCaps.ts";
+import type { AgcOffMode, SavedSlots } from "./agcOff.ts";
 import { emptyRigExtraCapabilities } from "./rigCaps.ts";
 
 /** Latched when SWR protection unkeys the rig; blocks all keying until a client clears it. */
@@ -114,6 +115,8 @@ export interface ServerContext {
     nbSupported: boolean;
     nbLevelSupported: boolean;
     nbLevelRange: { min: number; max: number; step: number };
+    /** Factor from the NB slider value to what Hamlib accepts (Icom advertises 0..10 but takes 0..1). */
+    nbLevelScale: number;
     nrSupported: boolean;
     nrLevelSupported: boolean;
     nrLevelRange: { min: number; max: number; step: number };
@@ -174,6 +177,16 @@ export interface ServerContext {
   // Open while an app-initiated ATU tune (`G TUNE`) runs; SWR is intentionally high then.
   tuneWindow: TuneWindow | null;
   swrGuardTimer: ReturnType<typeof setTimeout> | null;
+  // AGC OFF handling (#140, see server/agcOff.ts). Recomputed from dump_caps on every connect.
+  agcOffMode: AgcOffMode;
+  /** `Model name:` from dump_caps; part of the saved-slot key. */
+  agcModel: string;
+  /** The rig lists AGC_TIME as a readable and settable level. */
+  agcTimeSettable: boolean;
+  /** Time constants zeroed by AGC OFF, keyed by model|modeClass|preset; mirrored to agc-time-saved.json. */
+  agcSavedSlots: SavedSlots;
+  /** An AGC change is in flight; a second one is refused until it finishes. */
+  agcOpInProgress: boolean;
   potaSettings: { enabled: boolean; pollRate: number; maxAge: number };
   sotaSettings: { enabled: boolean; pollRate: number; maxAge: number };
   wwffSettings: { enabled: boolean; pollRate: number; maxAge: number };
@@ -425,6 +438,7 @@ export function createInitialContext(io: Server, baseDir: string, dataDir: strin
       nbSupported: false,
       nbLevelSupported: false,
       nbLevelRange: { min: 0, max: 1, step: 0.1 },
+      nbLevelScale: 1,
       nrSupported: false,
       nrLevelSupported: false,
       nrLevelRange: { min: 0, max: 1, step: 0.1 },
@@ -476,6 +490,11 @@ export function createInitialContext(io: Server, baseDir: string, dataDir: strin
     updateInitialTimer: null,
     tuneWindow: null,
     swrGuardTimer: null,
+    agcOffMode: "plain",
+    agcModel: "",
+    agcTimeSettable: false,
+    agcSavedSlots: {},
+    agcOpInProgress: false,
     potaSettings: { enabled: false, pollRate: 5, maxAge: 15 },
     sotaSettings: { enabled: false, pollRate: 5, maxAge: 15 },
     wwffSettings: { enabled: false, pollRate: 5, maxAge: 15 },

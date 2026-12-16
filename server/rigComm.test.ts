@@ -231,3 +231,256 @@ describe('sendToRig queue ordering', () => {
     expect(cmds(ctx)).toEqual(['F 14074000', 'T 1', 'T 0']);
   });
 });
+
+// ---- Issue #140 ----------------------------------------------------------------------------
+// Trimmed from `rigctld -m N -u` of the bundled Hamlib (5.0.0~git); only the lines the parser reads.
+const DUMP_IC7300 = [
+  'Model name:\tIC-7300', 'Mfg name:\tIcom', 'AGC levels: 0=OFF 2=FAST 5=MEDIUM 3=SLOW',
+  'Set functions: NB NR ANF TUNER',
+  'Get level: AGC(0..0/0) NR(0.000000..1.000000/0.066667) NB(0.000000..10.000000/1.000000) AGC_TIME(0.000000..8.000000/0.100000) ',
+  'Set level: AGC(0..0/0) NR(0.000000..1.000000/0.066667) NB(0.000000..10.000000/1.000000) AGC_TIME(0.000000..8.000000/0.100000) ',
+].join('\n');
+const DUMP_FT710 = [
+  'Model name:\tFT-710', 'Mfg name:\tYaesu', 'AGC levels: 0=OFF 2=FAST 5=MEDIUM 3=SLOW 6=AUTO',
+  'Set functions: NB NR ANF TUNER',
+  'Get level: AGC(0..0/0) NB(0.000000..10.000000/1.000000) NR(0.000000..1.000000/0.066667) ',
+  'Set level: AGC(0..0/0) NB(0.000000..10.000000/1.000000) NR(0.000000..1.000000/0.066667) ',
+].join('\n');
+const DUMP_TS590S = [
+  'Model name:\tTS-590S', 'Mfg name:\tKenwood', 'AGC levels: 0=OFF 3=SLOW 5=MEDIUM 2=FAST 1=SUPERFAST 8=ON',
+  'Set functions: NB NR ANF',
+  'Get level: AGC(0..0/0) NB(0.000000..1.000000/0.100000) NR(0.000000..1.000000/0.066667) ',
+  'Set level: AGC(0..0/0) NB(0.000000..1.000000/0.100000) NR(0.000000..1.000000/0.066667) ',
+].join('\n');
+const DUMP_IC7800 = [
+  'Model name:\tIC-7800', 'Mfg name:\tIcom', 'AGC levels: 0=OFF 2=FAST 5=MEDIUM 3=SLOW',
+  'Set functions: NB NR ANF',
+  'Get level: AGC(0..0/0) NB(0.000000..10.000000/1.000000) AGC_TIME(0.000000..8.000000/0.100000) ',
+  'Set level: AGC(0..0/0) NB(0.000000..10.000000/1.000000) AGC_TIME(0.000000..8.000000/0.100000) ',
+].join('\n');
+const DUMP_IC705 = [
+  'Model name:\tIC-705', 'Mfg name:\tIcom', 'AGC levels: 0=OFF 2=FAST 5=MEDIUM 3=SLOW',
+  'Set functions: NB NR ANF',
+  'Get level: AGC(0..0/0) NB(0.000000..10.000000/1.000000) ',
+  'Set level: AGC(0..0/0) NB(0.000000..10.000000/1.000000) ',
+].join('\n');
+
+describe('per-radio NB scaling and AGC OFF mode from dump_caps (#140)', () => {
+  const parse = (dump: string) => {
+    const ctx = createInitialContext({} as any, '/base', '/nonexistent-agc-dir');
+    parseDumpCapsIntoContext(dump, ctx);
+    return ctx;
+  };
+
+  it('scales Icom NB by 0.1 but leaves the slider range at 0..10', () => {
+    const ctx = parse(DUMP_IC7300);
+    expect(ctx.rigctldSettings.nbLevelScale).toBe(0.1);
+    expect(ctx.rigctldSettings.nbLevelRange).toEqual({ min: 0, max: 10, step: 1 });
+  });
+
+  it('does not scale Yaesu (0..10 is real) or Kenwood (0..1 is real) NB', () => {
+    expect(parse(DUMP_FT710).rigctldSettings.nbLevelScale).toBe(1);
+    expect(parse(DUMP_TS590S).rigctldSettings.nbLevelScale).toBe(1);
+  });
+
+  it('uses the time constant for IC-7300 and keeps OFF in its AGC list', () => {
+    const ctx = parse(DUMP_IC7300);
+    expect(ctx.agcOffMode).toBe('timeConstant');
+    expect(ctx.agcModel).toBe('IC-7300');
+    expect(ctx.rigctldSettings.agcCapabilities).toContain('0=OFF');
+  });
+
+  it('keeps plain AGC OFF for Yaesu, Kenwood and older Icoms', () => {
+    for (const dump of [DUMP_FT710, DUMP_TS590S, DUMP_IC7800, DUMP_IC705]) {
+      const ctx = parse(dump);
+      expect(ctx.agcOffMode).toBe('plain');
+      expect(ctx.rigctldSettings.agcCapabilities).toContain('0=OFF');
+    }
+  });
+});
+
+// A minimal rigctld stand-in: answers each extended-protocol command through `answer`.
+function attachFakeRig(ctx: ReturnType<typeof createInitialContext>, answer: (cmd: string) => string | null) {
+  const { EventEmitter } = require('events');
+  const sock = new EventEmitter() as any;
+  sock.destroyed = false;
+  sock.destroy = () => { sock.destroyed = true; };
+  sock.sent = [] as string[];
+  sock.write = (line: string) => {
+    const cmd = line.trim().replace(/^\+\\?/, '');
+    sock.sent.push(cmd);
+    const body = answer(cmd);
+    setImmediate(() => sock.emit('data', Buffer.from(body === null ? `${cmd}:\nRPRT -11\n` : body)));
+  };
+  ctx.rigSocket = sock;
+  ctx.isConnected = true;
+  return sock as { sent: string[] };
+}
+const ok = (value = '') => `cmd:\n${value ? value + '\n' : ''}RPRT 0\n`;
+
+describe('set-level AGC / NB end to end against a fake rig (#140)', () => {
+  const makeSocket = () => {
+    const emitted: Array<[string, unknown]> = [];
+    return { emitted, emit: (ev: string, payload: unknown) => { emitted.push([ev, payload]); } } as any;
+  };
+
+  it('sends plain `L AGC 0` on a radio that accepts it and never touches AGC_TIME', async () => {
+    const ctx = createInitialContext({ emit: () => {} } as any, '/base', '/nonexistent-agc-dir');
+    ctx.agcOffMode = 'plain';
+    const rig = attachFakeRig(ctx, () => ok());
+    const { setAgc } = await import('./rigComm.ts');
+    await setAgc(ctx, makeSocket(), 0);
+    expect(rig.sent).toEqual(['L AGC 0']);
+  });
+
+  it('on a plain rig that rejects OFF, switches to the time constant when the rig has AGC_TIME', async () => {
+    const ctx = createInitialContext({ emit: () => {} } as any, '/base', '/nonexistent-agc-dir');
+    ctx.agcOffMode = 'plain';
+    ctx.agcTimeSettable = true;
+    ctx.agcModel = 'IC-XXXX';
+    ctx.lastStatus = { ...ctx.lastStatus, mode: 'USB' };
+    const rig = attachFakeRig(ctx, (cmd) => {
+      if (cmd === 'L AGC 0') return null;
+      if (cmd === 'l AGC') return ok('2');
+      if (cmd === 'l AGC_TIME') return ok('0.300000');
+      return ok();
+    });
+    const { setAgc } = await import('./rigComm.ts');
+    await setAgc(ctx, makeSocket(), 0);
+    expect(ctx.agcOffMode).toBe('timeConstant');
+    expect(rig.sent).toEqual(['L AGC 0', 'l AGC', 'l AGC_TIME', 'L AGC_TIME 0']);
+  });
+
+  it('on a rig that rejects OFF and lacks AGC_TIME, removes OFF and reports it', async () => {
+    const emitted: Array<[string, unknown]> = [];
+    const ctx = createInitialContext({ emit: (ev: string, p: unknown) => { emitted.push([ev, p]); } } as any, '/base', '/nonexistent-agc-dir');
+    ctx.agcOffMode = 'plain';
+    ctx.agcTimeSettable = false;
+    ctx.rigctldSettings.agcCapabilities = ['0=OFF', '2=FAST', '5=MEDIUM', '3=SLOW'];
+    attachFakeRig(ctx, (cmd) => (cmd === 'L AGC 0' ? null : ok()));
+    const sock = makeSocket();
+    const { setAgc } = await import('./rigComm.ts');
+    await setAgc(ctx, sock, 0);
+    expect(ctx.agcOffMode).toBe('unavailable');
+    expect(emitted).toContainEqual(['agc-capabilities', ['2=FAST', '5=MEDIUM', '3=SLOW']]);
+    expect(sock.emitted).toContainEqual(['rig-op-error', 'This radio does not support AGC OFF']);
+  });
+
+  it('does not treat a lost connection as a rejection (OFF stays offered)', async () => {
+    const ctx = createInitialContext({ emit: () => {} } as any, '/base', '/nonexistent-agc-dir');
+    ctx.agcOffMode = 'plain';
+    ctx.agcTimeSettable = true;
+    ctx.rigSocket = null; // every command now rejects with "Not connected to rig"
+    const sock = makeSocket();
+    const { setAgc } = await import('./rigComm.ts');
+    await setAgc(ctx, sock, 0);
+    expect(ctx.agcOffMode).toBe('plain');
+    expect(sock.emitted[0][0]).toBe('rig-op-error');
+  });
+
+  it('on the time-constant path, selecting a speed restores the zeroed slot first', async () => {
+    const ctx = createInitialContext({ emit: () => {} } as any, '/base', '/nonexistent-agc-dir');
+    ctx.agcOffMode = 'timeConstant';
+    ctx.agcModel = 'IC-7300';
+    ctx.lastStatus = { ...ctx.lastStatus, mode: 'USB' };
+    ctx.agcSavedSlots = { 'IC-7300|SSB|FAST': 0.3 };
+    const rig = attachFakeRig(ctx, (cmd) => {
+      if (cmd === 'l AGC_TIME') return ok('0.000000');
+      if (cmd === 'l AGC') return ok('2');
+      return ok();
+    });
+    const { setAgc } = await import('./rigComm.ts');
+    await setAgc(ctx, makeSocket(), 3);
+    expect(rig.sent).toEqual(['l AGC_TIME', 'l AGC', 'L AGC_TIME 0.305', 'L AGC 3']);
+    expect(ctx.agcSavedSlots).toEqual({});
+  });
+});
+
+describe('connect-rig while the server link is already up (#140)', () => {
+  it('reuses the probed state and reports it, instead of resetting vfoSupported to true', async () => {
+    const { connectToRig, isAlreadyConnectedTo } = await import('./rigComm.ts');
+    const emitted: Array<[string, any]> = [];
+    const ctx = createInitialContext({ emit: (ev: string, p: unknown) => { emitted.push([ev, p]); } } as any, '/base', '/data');
+    ctx.isConnected = true;
+    ctx.rigConfig = { host: '127.0.0.1', port: 4532 };
+    ctx.vfoSupported = false;
+    ctx.powerSupported = true;
+
+    expect(isAlreadyConnectedTo(ctx, '127.0.0.1', 4532)).toBe(true);
+    expect(isAlreadyConnectedTo(ctx, '127.0.0.1', 4533)).toBe(false);
+
+    connectToRig(ctx, '127.0.0.1', 4532);
+    expect(emitted).toEqual([['rig-connected', { host: '127.0.0.1', port: 4532, vfoSupported: false, powerSupported: true }]]);
+  });
+});
+
+describe('socket handlers for #140', () => {
+  async function setup() {
+    const { registerRigCommHandlers } = await import('./rigComm.ts');
+    const ctx = createInitialContext({ emit: () => {} } as any, '/base', '/nonexistent-agc-dir');
+    const handlers = new Map<string, (...a: any[]) => any>();
+    const emitted: Array<[string, unknown]> = [];
+    const socket = {
+      data: {},
+      on: (ev: string, fn: (...a: any[]) => any) => { handlers.set(ev, fn); },
+      emit: (ev: string, p: unknown) => { emitted.push([ev, p]); },
+    } as any;
+    registerRigCommHandlers(socket, ctx);
+    return { ctx, handlers, emitted };
+  }
+
+  it('sends the Icom NB slider value divided by 10 and keeps the UI value in status', async () => {
+    const { ctx, handlers } = await setup();
+    ctx.rigctldSettings.nbLevelScale = 0.1;
+    const rig = attachFakeRig(ctx, () => ok());
+    await handlers.get('set-level')!({ level: 'NB', val: 7 });
+    expect(rig.sent[0]).toBe('L NB 0.7');
+    expect(ctx.lastStatus.nbLevel).toBe(7);
+  });
+
+  it('sends NB unscaled on Yaesu and Kenwood', async () => {
+    const { ctx, handlers } = await setup();
+    ctx.rigctldSettings.nbLevelScale = 1;
+    const rig = attachFakeRig(ctx, () => ok());
+    await handlers.get('set-level')!({ level: 'NB', val: 7 });
+    expect(rig.sent[0]).toBe('L NB 7');
+  });
+
+  it('reports a refused TUNE as an operation error, not as a lost connection', async () => {
+    const { ctx, handlers, emitted } = await setup();
+    attachFakeRig(ctx, (cmd) => (cmd === 'G TUNE' ? null : ok()));
+    await handlers.get('vfo-op')!('TUNE');
+    expect(emitted).toContainEqual(['rig-op-error', 'Failed to execute VFO operation: TUNE']);
+    expect(emitted.some(([ev]) => ev === 'rig-error')).toBe(false);
+    expect(ctx.tuneWindow).toBeNull();
+  });
+
+  it('reports refused VFO and split changes as operation errors', async () => {
+    const { ctx, handlers, emitted } = await setup();
+    ctx.vfoSupported = true;
+    attachFakeRig(ctx, () => null);
+    await handlers.get('set-vfo')!('VFOB');
+    await handlers.get('set-split-vfo')!({ split: 1, txVFO: 'VFOB' });
+    expect(emitted.map(([ev]) => ev)).toEqual(['rig-op-error', 'rig-op-error']);
+  });
+
+  it('keeps PTT failures on rig-error, which the WSJTX bridge listens for', async () => {
+    const { ctx, handlers, emitted } = await setup();
+    attachFakeRig(ctx, () => null);
+    await handlers.get('set-ptt')!(true);
+    expect(emitted.some(([ev]) => ev === 'rig-error')).toBe(true);
+  });
+
+  it('keeps the probed VFO state when a client reconnects an already-connected rig', async () => {
+    const { ctx, handlers, emitted } = await setup();
+    ctx.isConnected = true;
+    ctx.rigConfig = { host: '127.0.0.1', port: 4532 };
+    ctx.vfoSupported = false;
+    ctx.powerSupported = true;
+    handlers.get('connect-rig')!({ host: '127.0.0.1', port: 4532 });
+    expect(ctx.vfoSupported).toBe(false);
+    expect(ctx.powerSupported).toBe(true);
+    expect(emitted).toContainEqual(['rig-connected', { host: '127.0.0.1', port: 4532, vfoSupported: false, powerSupported: true }]);
+    expect(emitted.some(([ev]) => ev === 'rig-status')).toBe(true);
+  });
+});

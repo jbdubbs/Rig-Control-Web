@@ -12,6 +12,10 @@ import {
   linkedFuncsToRefresh,
   isValidControlName,
   emptyRigExtraCapabilities,
+  parseRigIdentity,
+  nbLevelScale,
+  nbToHamlib,
+  nbFromHamlib,
 } from "./rigCaps.ts";
 
 // Trimmed from `rigctl -m 1037 --dump-caps` (FTDX-3000, Hamlib 5.0.0~git).
@@ -178,5 +182,50 @@ describe("linkedFuncsToRefresh", () => {
     expect(linkedFuncsToRefresh("tsql")).toEqual(["TONE", "TSQL"]);
     expect(linkedFuncsToRefresh("CTCSS")).toEqual(["TONE", "TSQL"]);
     expect(linkedFuncsToRefresh("VOX")).toEqual([]);
+  });
+});
+
+describe("parseRigIdentity", () => {
+  it("reads manufacturer, model and AGC_TIME support from an IC-7300 dump", () => {
+    const lines = [
+      "Model name:\tIC-7300",
+      "Mfg name:\tIcom",
+      "Get level: AGC(0..0/0) NB(0.000000..10.000000/1.000000) AGC_TIME(0.000000..8.000000/0.100000) ",
+      "Set level: AGC(0..0/0) NB(0.000000..10.000000/1.000000) AGC_TIME(0.000000..8.000000/0.100000) ",
+    ];
+    expect(parseRigIdentity(lines)).toEqual({ mfg: "Icom", model: "IC-7300", agcTimeSettable: true });
+  });
+
+  it("needs AGC_TIME in both directions and tolerates a missing identity", () => {
+    expect(parseRigIdentity(["Get level: AGC_TIME(0.0..8.0/0.1)", "Set level: AF(0.0..1.0/0.1)"]).agcTimeSettable).toBe(false);
+    expect(parseRigIdentity([])).toEqual({ mfg: "", model: "", agcTimeSettable: false });
+  });
+});
+
+describe("NB level scaling (issue #140)", () => {
+  // Advertised ranges below were read from the bundled rigctld (`rigctld -m N -u`).
+  it("scales Icom's advertised 0..10 down to the 0..1 Hamlib really takes", () => {
+    expect(nbLevelScale("Icom", 10)).toBe(0.1);
+  });
+
+  it("leaves Yaesu (truthful 0..10) and Kenwood (truthful 0..1) alone", () => {
+    expect(nbLevelScale("Yaesu", 10)).toBe(1);
+    expect(nbLevelScale("Kenwood", 1)).toBe(1);
+  });
+
+  it("is neutral for Icom once Hamlib advertises 0..1, and for degenerate ranges", () => {
+    expect(nbLevelScale("Icom", 1)).toBe(1);
+    expect(nbLevelScale("Icom", 0)).toBe(1);
+    expect(nbLevelScale("Icom", NaN)).toBe(1);
+    expect(nbLevelScale("", 10)).toBe(1);
+  });
+
+  it("converts both ways without float noise", () => {
+    expect(nbToHamlib(3, 0.1)).toBe(0.3);
+    expect(nbToHamlib(10, 0.1)).toBe(1);
+    expect(nbToHamlib(7, 1)).toBe(7);
+    expect(nbFromHamlib(0.3, 0.1)).toBe(3);
+    expect(nbFromHamlib(1, 0.1)).toBe(10);
+    expect(nbFromHamlib(0.0039, 0.1)).toBe(0.039);
   });
 });

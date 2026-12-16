@@ -505,6 +505,16 @@ export function useRigControl({
 
     const onRigOpError = (msg: string) => {
       console.log("[RIG] Op error:", msg);
+      // A refused command (e.g. TUNE out of band) never keys the radio, so don't leave the UI
+      // "tuning" until the 15 s timeout. Once PTT was seen the tune is running; leave it to finish.
+      setPendingVfoOp(null);
+      if (tuningTimeoutRef.current !== null && !tuneSeenPTTRef.current) {
+        clearTimeout(tuningTimeoutRef.current);
+        tuningTimeoutRef.current = null;
+        setIsTuning(false);
+        tuneJustFinishedRef.current = false;
+        setTuneJustFinished(false);
+      }
       setOpError(msg);
       if (opErrorTimer.current) clearTimeout(opErrorTimer.current);
       opErrorTimer.current = setTimeout(() => setOpError(null), 4000);

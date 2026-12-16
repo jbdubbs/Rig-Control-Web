@@ -17,7 +17,21 @@ import {
   buildSetLevelCommand,
   linkedFuncsToRefresh,
   isValidControlName,
+  nbToHamlib,
+  nbFromHamlib,
 } from "./rigCaps.ts";
+import {
+  applyRigIdentity,
+  enterAgcOff,
+  leaveAgcOff,
+  isAgcOff,
+  isRigRejection,
+  withoutAgcOff,
+  savedSlotsPath,
+  AGC_OFF,
+  type RigSend,
+  type AgcSlotContext,
+} from "./agcOff.ts";
 
 // Hamlib's Yaesu newcat backend (dual-receiver rigs like the FTDX3000/5000/101/10) and some
 // Icom dual-receiver rigs (IC-9700, IC-905, IC-7610, IC-7850/7851) report the current VFO as
@@ -328,6 +342,8 @@ export function parseDumpCapsIntoContext(dump: string, ctx: ServerContext): void
     ctx.rigctldSettings.nrLevelSupported = false;
     ctx.rigctldSettings.rfLevelSupported = false;
   }
+
+  applyRigIdentity(ctx, lines);
 }
 
 function emitCapabilities(ctx: ServerContext): void {
@@ -714,7 +730,42 @@ async function pollExtraLevel(ctx: ServerContext, name: string, levels: Record<s
   if (Number.isFinite(n)) levels[name] = n;
 }
 
-export async function pollRig(ctx: ServerContext): Promise<void> {
+export /**
+ * NB level in the slider's units. Icom's real Hamlib range is 0..1 although dump_caps says 0..10
+ * (see nbLevelScale in rigCaps.ts), so the reading is scaled up to match the slider. `fallback`
+ * (already in slider units) is returned when the read fails.
+ */
+async function readNbLevel(ctx: ServerContext, fallback: string): Promise<number> {
+  const scale = ctx.rigctldSettings.nbLevelScale;
+  try {
+    return nbFromHamlib(parseFloat(await sendToRig(ctx, "l NB", true)), scale);
+  } catch {
+    return parseFloat(fallback);
+  }
+}
+
+/**
+ * AGC setting as the UI understands it. On rigs whose OFF is a zero AGC time constant (#140) the
+ * `l AGC` speed is replaced by OFF (0) while the current slot's constant is 0.
+ */
+async function readAgc(ctx: ServerContext, fallback: string): Promise<number> {
+  let agc: number;
+  try {
+    agc = parseInt(await sendToRig(ctx, "l AGC", true));
+  } catch {
+    return parseInt(fallback);
+  }
+  if (ctx.agcOffMode === "timeConstant") {
+    try {
+      if (await isAgcOff((cmd) => sendToRig(ctx, cmd, true))) return AGC_OFF;
+    } catch {
+      // Keep the speed; a failed time-constant read must not blank the AGC state.
+    }
+  }
+  return agc;
+}
+
+async function pollRig(ctx: ServerContext): Promise<void> {
   if (ctx.powerState === 'off') {
     // A set-power(true) request runs its own dedicated get_powerstat confirmation loop against
     // the same single serial link; don't have this routine probe compete with it for the link —
@@ -810,7 +861,7 @@ export async function pollRig(ctx: ServerContext): Promise<void> {
       }
       rfpower = parseFloat(await sendToRig(ctx, "l RFPOWER", true));
       rflevel = parseFloat(await sendToRig(ctx, "l RF", true).catch(() => "0"));
-      agc = parseInt(await sendToRig(ctx, "l AGC", true).catch(() => "6"));
+      agc = await readAgc(ctx, "6");
       if (ctx.vfoSupported) {
         vfo = normalizeVfoName(await sendToRig(ctx, "v", true));
         const splitInfo = await sendToRig(ctx, "s", true);
@@ -825,7 +876,7 @@ export async function pollRig(ctx: ServerContext): Promise<void> {
         preamp = parseInt(await sendToRig(ctx, "l PREAMP", true).catch(() => String(preamp))) || 0;
       }
       nb = (await sendToRig(ctx, "u NB", true).catch(() => "0")) === "1";
-      nbLevel = parseFloat(await sendToRig(ctx, "l NB", true).catch(() => "0"));
+      nbLevel = await readNbLevel(ctx, "0");
       nr = (await sendToRig(ctx, "u NR", true).catch(() => "0")) === "1";
       nrLevel = parseFloat(await sendToRig(ctx, "l NR", true).catch(() => "0"));
       anf = (await sendToRig(ctx, "u ANF", true).catch(() => "0")) === "1";
@@ -853,9 +904,9 @@ export async function pollRig(ctx: ServerContext): Promise<void> {
       ctx.pendingQuickPolls.clear();
       if (pending.has('attenuation') && ctx.rigctldSettings.attenuatorCapabilities.length > 0) att = parseInt(await sendToRig(ctx, "l ATT", true).catch(() => String(att))) || 0;
       if (pending.has('preamp') && ctx.rigctldSettings.preampCapabilities.length > 0) preamp = parseInt(await sendToRig(ctx, "l PREAMP", true).catch(() => String(preamp))) || 0;
-      if (pending.has('agc')) agc = parseInt(await sendToRig(ctx, "l AGC", true).catch(() => String(agc)));
+      if (pending.has('agc')) agc = await readAgc(ctx, String(agc));
       if (pending.has('nb')) nb = (await sendToRig(ctx, "u NB", true).catch(() => nb ? "1" : "0")) === "1";
-      if (pending.has('nbLevel')) nbLevel = parseFloat(await sendToRig(ctx, "l NB", true).catch(() => String(nbLevel)));
+      if (pending.has('nbLevel')) nbLevel = await readNbLevel(ctx, String(nbLevel));
       if (pending.has('nr')) nr = (await sendToRig(ctx, "u NR", true).catch(() => nr ? "1" : "0")) === "1";
       if (pending.has('nrLevel')) nrLevel = parseFloat(await sendToRig(ctx, "l NR", true).catch(() => String(nrLevel)));
       if (pending.has('anf')) anf = (await sendToRig(ctx, "u ANF", true).catch(() => anf ? "1" : "0")) === "1";
@@ -988,13 +1039,20 @@ const POWER_OFF_PROBE_FAILURE_LIMIT = 6;
 // reports a spurious timeout even when the radio would have confirmed a few seconds later.
 const POWER_ON_CONFIRM_TIMEOUT_MS = 25000;
 
+export function isAlreadyConnectedTo(ctx: ServerContext, host: string, port: number): boolean {
+  return ctx.isConnected && ctx.rigConfig.host === host && ctx.rigConfig.port === port;
+}
+
 export function connectToRig(ctx: ServerContext, host: string, port: number, socket?: Socket, attempt = 1, auto = false): void {
-  if (ctx.isConnected && ctx.rigConfig.host === host && ctx.rigConfig.port === port) {
+  if (isAlreadyConnectedTo(ctx, host, port)) {
     vlog(`Already connected to rigctld at ${host}:${port}. Informing client.`);
+    // Carry the capability flags: the client treats a missing vfoSupported as "supported", which
+    // enabled VFO B / SPLIT on rigs without get_vfo (#140).
+    const payload = { host, port, vfoSupported: ctx.vfoSupported, powerSupported: ctx.powerSupported };
     if (socket) {
-      socket.emit("rig-connected", { host, port });
+      socket.emit("rig-connected", payload);
     } else {
-      ctx.io.emit("rig-connected", { host, port });
+      ctx.io.emit("rig-connected", payload);
     }
     return;
   }
@@ -1190,10 +1248,73 @@ export async function releasePttForSocket(ctx: ServerContext, socketId: string):
   }
 }
 
+/**
+ * AGC speed or OFF from the AGC button (#140). Plain rigs just get `L AGC n`. Rigs whose OFF is a
+ * zero AGC time constant (IC-7300 family) go through server/agcOff.ts. A rig that rejects plain OFF
+ * is moved to that path (when it has AGC_TIME) or loses OFF from its AGC list, for this connection.
+ */
+export async function setAgc(ctx: ServerContext, socket: Socket, value: number): Promise<void> {
+  if (!Number.isFinite(value)) return;
+  if (ctx.agcOpInProgress) {
+    socket.emit("rig-op-error", "AGC change already in progress");
+    return;
+  }
+  ctx.agcOpInProgress = true;
+  const send: RigSend = (cmd) => sendToRig(ctx, cmd, true, true);
+  const slot = (): AgcSlotContext => ({
+    model: ctx.agcModel,
+    mode: ctx.lastStatus.mode,
+    slots: ctx.agcSavedSlots,
+    file: savedSlotsPath(ctx),
+  });
+  try {
+    if (value === AGC_OFF) {
+      if (ctx.agcOffMode === "plain") {
+        try {
+          await send("L AGC 0");
+        } catch (err) {
+          if (!isRigRejection(err)) throw err;
+          if (ctx.agcTimeSettable) {
+            vlog("[RIG] Radio rejected AGC OFF; using the AGC time constant instead");
+            ctx.agcOffMode = "timeConstant";
+            await enterAgcOff(send, slot());
+          } else {
+            vlog("[RIG] Radio rejected AGC OFF and has no AGC time constant; removing OFF");
+            ctx.agcOffMode = "unavailable";
+            ctx.rigctldSettings.agcCapabilities = withoutAgcOff(ctx.rigctldSettings.agcCapabilities);
+            ctx.io.emit("agc-capabilities", ctx.rigctldSettings.agcCapabilities);
+            throw new Error("This radio does not support AGC OFF");
+          }
+        }
+      } else if (ctx.agcOffMode === "timeConstant") {
+        await enterAgcOff(send, slot());
+      } else {
+        throw new Error("This radio does not support AGC OFF");
+      }
+    } else {
+      if (ctx.agcOffMode === "timeConstant") await leaveAgcOff(send, slot());
+      await send(`L AGC ${value}`);
+    }
+    ctx.lastStatus = { ...ctx.lastStatus, agc: value };
+    ctx.io.emit("rig-status", ctx.lastStatus);
+    ctx.pendingQuickPolls.add("agc");
+  } catch (err) {
+    vlog(`[RIG] AGC change to ${value} failed: ${err instanceof Error ? err.message : err}`);
+    socket.emit("rig-op-error", err instanceof Error ? err.message : "Failed to set AGC");
+  } finally {
+    ctx.agcOpInProgress = false;
+  }
+}
+
 export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): void {
   socket.on("connect-rig", ({ host, port }) => {
-    resetRigState(ctx);
+    // The link is already up (the client only thinks otherwise, e.g. after an operation error):
+    // keep the probed state. Resetting it here without a reprobe left vfoSupported at its default
+    // of true, which enabled VFO B / SPLIT on rigs that can't report the VFO (#140).
+    const alreadyUp = isAlreadyConnectedTo(ctx, host, port);
+    if (!alreadyUp) resetRigState(ctx);
     connectToRig(ctx, host, port, socket);
+    if (alreadyUp) socket.emit("rig-status", ctx.lastStatus);
   });
 
   socket.on("disconnect-rig", () => {
@@ -1245,7 +1366,16 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
   });
 
   socket.on("set-level", async ({ level, val }) => {
-    const cmd = buildSetLevelCommand(level, val);
+    if (isValidControlName(level) && level.toUpperCase() === "AGC") {
+      await setAgc(ctx, socket, Number(val));
+      return;
+    }
+    // NB is shown on a 0..10 slider for every rig, but Icom takes 0..1 (see nbLevelScale).
+    const isNb = isValidControlName(level) && level.toUpperCase() === "NB";
+    const cmd = buildSetLevelCommand(
+      level,
+      isNb && Number.isFinite(Number(val)) ? nbToHamlib(Number(val), ctx.rigctldSettings.nbLevelScale) : val,
+    );
     if (!cmd) return;
     try {
       await sendToRig(ctx, cmd, true, true);
@@ -1291,7 +1421,7 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
       ctx.lastStatus = { ...ctx.lastStatus, frequency: confirmedFreq };
       ctx.io.emit("rig-status", ctx.lastStatus);
     } catch (err) {
-      socket.emit("rig-error", "Failed to tune to spot");
+      socket.emit("rig-op-error", "Failed to tune to spot");
     }
   });
 
@@ -1307,7 +1437,7 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
       ctx.io.emit("rig-status", ctx.lastStatus);
     } catch (err) {
       vlogWsjtx(`[wsjtx:freq] FAILED: ${err} (${Date.now() - t0}ms)`);
-      socket.emit("rig-error", "Failed to set frequency");
+      socket.emit("rig-op-error", "Failed to set frequency");
     }
   });
 
@@ -1319,7 +1449,7 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
       ctx.lastStatus = { ...ctx.lastStatus, mode: confirmedMode, bandwidth: confirmedBw };
       ctx.io.emit("rig-status", ctx.lastStatus);
     } catch (err) {
-      socket.emit("rig-error", "Failed to set mode/bandwidth");
+      socket.emit("rig-op-error", "Failed to set mode/bandwidth");
     }
   });
 
@@ -1510,7 +1640,7 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
       ctx.lastStatus = { ...ctx.lastStatus, vfo: confirmedVfo };
       ctx.io.emit("rig-status", ctx.lastStatus);
     } catch (err) {
-      socket.emit("rig-error", "Failed to set VFO");
+      socket.emit("rig-op-error", "Failed to set VFO");
     }
   });
 
@@ -1523,7 +1653,7 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
       ctx.lastStatus = { ...ctx.lastStatus, isSplit: isSplitStr === "1", txVFO: confirmedTxVFO ? normalizeVfoName(confirmedTxVFO) : "VFOB" };
       ctx.io.emit("rig-status", ctx.lastStatus);
     } catch (err) {
-      socket.emit("rig-error", "Failed to set split VFO");
+      socket.emit("rig-op-error", "Failed to set split VFO");
     }
   });
 
@@ -1551,7 +1681,7 @@ export function registerRigCommHandlers(socket: Socket, ctx: ServerContext): voi
       ctx.io.emit("rig-status", ctx.lastStatus);
     } catch (err) {
       if (op === "TUNE") ctx.tuneWindow = null;
-      socket.emit("rig-error", `Failed to execute VFO operation: ${op}`);
+      socket.emit("rig-op-error", `Failed to execute VFO operation: ${op}`);
     }
   });
 

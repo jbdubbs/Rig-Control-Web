@@ -214,3 +214,54 @@ export function linkedFuncsToRefresh(changed: string): string[] {
   if (up === CTCSS_LEVEL) return ["TONE", "TSQL"];
   return [];
 }
+
+/** What `dump_caps` says about the rig itself, used to pick per-vendor behaviour. */
+export interface RigIdentity {
+  /** `Mfg name:` (e.g. "Icom"), empty when absent. */
+  mfg: string;
+  /** `Model name:` (e.g. "IC-7300"), empty when absent. */
+  model: string;
+  /** The rig can both read and set the AGC_TIME level (Icom AGC time constant). */
+  agcTimeSettable: boolean;
+}
+
+export function parseRigIdentity(lines: string[]): RigIdentity {
+  const value = (prefix: string): string => {
+    const line = findLine(lines, prefix);
+    return line ? line.trim().slice(prefix.length).trim() : "";
+  };
+  const hasLevel = (prefix: string): boolean => {
+    const line = findLine(lines, prefix);
+    return !!line && /\bAGC_TIME\(/.test(line);
+  };
+  return {
+    mfg: value("Mfg name:"),
+    model: value("Model name:"),
+    agcTimeSettable: hasLevel("Get level:") && hasLevel("Set level:"),
+  };
+}
+
+/**
+ * Factor that turns the NB slider value (the range dump_caps advertises) into the value Hamlib
+ * really accepts. Hamlib's Icom backend advertises NB as 0..10 (level_gran_icom.h) but scales every
+ * float level by 255 (icom.c), so the real range is 0..1 and anything above 1 overflows the radio's
+ * 0..255 data and is rejected. Yaesu (newcat: unscaled 0..10) and Kenwood (val * 10: 0..1) are
+ * truthful and must not be rescaled. Self-neutral once an Icom build advertises 0..1.
+ */
+export function nbLevelScale(mfg: string, advertisedMax: number): number {
+  if (mfg.trim().toLowerCase() === "icom" && Number.isFinite(advertisedMax) && advertisedMax > 1) {
+    return 1 / advertisedMax;
+  }
+  return 1;
+}
+
+/** UI slider value -> value sent to Hamlib, rounded so 3 * 0.1 doesn't become 0.30000000000000004. */
+export function nbToHamlib(uiValue: number, scale: number): number {
+  return Math.round(uiValue * scale * 1e6) / 1e6;
+}
+
+/** Hamlib reading -> UI slider value. */
+export function nbFromHamlib(hamlibValue: number, scale: number): number {
+  if (!Number.isFinite(hamlibValue)) return hamlibValue;
+  return Math.round((hamlibValue / scale) * 1e4) / 1e4;
+}
