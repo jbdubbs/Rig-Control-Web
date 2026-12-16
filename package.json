@@ -1,7 +1,7 @@
 {
   "name": "rigcontrol-web",
   "private": true,
-  "version": "1.6.0",
+  "version": "1.6.1-test-140b",
   "license": "Apache-2.0",
   "author": "Jason Weisberger NT0Y",
   "homepage": "https://github.com/jbdubbs/Rig-Control-Web",
