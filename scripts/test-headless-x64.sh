@@ -145,6 +145,10 @@ for CHECK in LDD_rigctld LDD_cw-key-helper LDD_ft4222-scope-reader LDD_wsjtx-bri
   echo "$LDD_OUTPUT" | grep "${CHECK}=OK" > /dev/null && pass "$CHECK" || fail "$CHECK — missing libs (see output above)"
 done
 
+"$ENGINE" exec "$CONTAINER" grep -q -a -F libusb_init /opt/rigcontrol-web/bin/linux/ft4222-scope-reader \
+  && pass "ft4222-scope-reader includes native libusb-1.0 backend" \
+  || fail "ft4222-scope-reader is missing native libusb-1.0 backend (stale binary?)"
+
 # ── Phase 3: rigctld against Hamlib's Dummy backend ─────────────────────
 
 echo ""
