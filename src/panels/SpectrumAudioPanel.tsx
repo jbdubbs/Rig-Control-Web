@@ -7,6 +7,8 @@ import { lsGet, lsSet, drawDbGridLines, drawFilledSpectrumLine, paintWaterfallRo
 import { useAutoLevel } from "../hooks/useAutoLevel";
 import type { AutoLevelOptions } from "../utils/autoLevel";
 import { averagePowerFrames, binAveragePower, dbToPower, flattenLinearDetrend } from "../utils/wsjtxWaterfall";
+import { useWaterfallZoom } from "../hooks/useWaterfallZoom";
+import { fractionToFullFraction } from "../utils/waterfallZoom";
 
 const DEFAULT_HEIGHT = 200;
 const SPECTRUM_RATIO = 0.3;
@@ -168,6 +170,19 @@ function SpectrumAudioPanel({
   const spectrumHeight = Math.floor(heightPx * SPECTRUM_RATIO);
   const waterfallHeight = heightPx - spectrumHeight - 20;
 
+  const canRenderCanvas = !isCollapsed && audioStatus === "playing";
+  const {
+    view,
+    viewRef,
+    viewDirtyRef,
+    isDragging,
+    isZoomed,
+    resetZoom,
+  } = useWaterfallZoom({
+    containerRef,
+    active: canRenderCanvas,
+  });
+
   const sampleRate = analyserNodeRef.current?.context.sampleRate ?? 48000;
   const maxHz = sampleRate / 2;
   const autoBw = computeDisplayBandwidth(bandwidth, mode, maxHz);
@@ -267,10 +282,50 @@ function SpectrumAudioPanel({
         effectiveLength = endBin;
       }
 
+      const viewDirty = viewDirtyRef.current;
+      const { start: viewStart, span: viewSpan } = viewRef.current;
+
       if (!displayFrame) {
-        // Still accumulating this measurement/row — nothing new to paint this tick.
+        // Still accumulating this measurement/row — if the user zoomed or panned, repaint
+        // from existing history right away without appending a new row.
+        if (viewDirty) {
+          viewDirtyRef.current = false;
+          const lines = waterfallLinesRef.current;
+          if (lines.length > 0) {
+            const latestRow = lines[0];
+            const rowLength = waterfallMode === "wsjtx" ? latestRow.length : endBin;
+            const effFloor = autoLevelRef.current.getEffectiveFloor();
+            const effCeiling = autoLevelRef.current.getEffectiveCeiling();
+            const w = specCanvas.width;
+            const sCtx = specCanvas.getContext("2d");
+            if (sCtx && rowLength > 0) {
+              const sh = specCanvas.height;
+              sCtx.clearRect(0, 0, w, sh);
+              drawDbGridLines(sCtx, w, sh, effFloor, effCeiling);
+              const startBin = viewStart * rowLength;
+              const step = (viewSpan * rowLength) / w;
+              drawFilledSpectrumLine(
+                sCtx, w, sh, w,
+                col => col,
+                col => latestRow[Math.max(0, Math.min(rowLength - 1, Math.floor(startBin + col * step)))],
+                effFloor, effCeiling,
+                "#3b82f6", "rgba(59,130,246,0.25)"
+              );
+            }
+            const wfCtx = wfCanvas.getContext("2d");
+            if (wfCtx && rowLength > 0) {
+              paintWaterfallFull(wfCtx, w, wfCanvas.height, lines, rowLength, raw => raw, effFloor, effCeiling, colorMap, viewStart, viewSpan);
+              wfPainted = true;
+            }
+          }
+        }
         animFrameRef.current = requestAnimationFrame(draw);
         return;
+      }
+
+      if (viewDirty) {
+        viewDirtyRef.current = false;
+        wfPainted = false;
       }
 
       waterfallLinesRef.current = [
@@ -295,11 +350,13 @@ function SpectrumAudioPanel({
 
         drawDbGridLines(sCtx, w, sh, effFloor, effCeiling);
 
-        const step = effectiveLength / w;
+        const startBin = viewStart * effectiveLength;
+        const step = (viewSpan * effectiveLength) / w;
         const frame = displayFrame;
         drawFilledSpectrumLine(
           sCtx, w, sh, w,
-          col => col, col => frame[Math.min(effectiveLength - 1, Math.floor(col * step))],
+          col => col,
+          col => frame[Math.max(0, Math.min(effectiveLength - 1, Math.floor(startBin + col * step)))],
           effFloor, effCeiling,
           "#3b82f6", "rgba(59,130,246,0.25)"
         );
@@ -315,9 +372,9 @@ function SpectrumAudioPanel({
 
         if (!wfPainted) {
           // One-time full repaint for this effect run — a fresh mount, colorMapId/bandwidth
-          // change, or panel resize should show the complete, correctly-colored history
-          // immediately.
-          paintWaterfallFull(wfCtx, w, wh, lines, effectiveLength, toDb, effFloor, effCeiling, colorMap);
+          // change, zoom/pan update, or panel resize should show the complete, correctly-colored
+          // history immediately.
+          paintWaterfallFull(wfCtx, w, wh, lines, effectiveLength, toDb, effFloor, effCeiling, colorMap, viewStart, viewSpan);
           wfPainted = true;
         } else {
           // Steady state: scroll the existing image down one row and paint only the newest
@@ -326,7 +383,7 @@ function SpectrumAudioPanel({
           // "wsjtx" mode reaches here only once per new averaged row).
           const newest = lines[0];
           const rowBuf = new Uint32Array(w);
-          paintWaterfallRow(rowBuf, newest, effectiveLength, w, toDb, effFloor, effCeiling, colorMap);
+          paintWaterfallRow(rowBuf, newest, effectiveLength, w, toDb, effFloor, effCeiling, colorMap, viewStart, viewSpan);
           scrollCanvasDown(wfCtx, w, wh, rowBuf);
         }
       }
@@ -338,13 +395,17 @@ function SpectrumAudioPanel({
     return () => {
       cancelAnimationFrame(animFrameRef.current);
     };
-  }, [isCollapsed, audioStatus, colorMapId, analyserNodeRef, bandwidth, mode, displayBandwidth, bwOverride, waterfallMode, spectrumHeight, waterfallHeight, canvasCssWidth]);
+  }, [isCollapsed, audioStatus, colorMapId, analyserNodeRef, bandwidth, mode, displayBandwidth, bwOverride, waterfallMode, spectrumHeight, waterfallHeight, canvasCssWidth, viewRef, viewDirtyRef]);
 
+  const visibleBandwidth = view.span * displayBandwidth;
   const freqAxisContent = (
     <div className="relative h-5 text-[0.5rem] text-gray-400 select-none">
       {[0, 0.25, 0.5, 0.75, 1.0].map((frac, i) => {
-        const hz = frac * displayBandwidth;
-        const label = hz >= 1000 ? `${(hz / 1000).toFixed(1)}k` : `${Math.round(hz)}`;
+        const fullFrac = fractionToFullFraction(view, frac);
+        const hz = fullFrac * displayBandwidth;
+        const label = hz >= 1000
+          ? `${(hz / 1000).toFixed(visibleBandwidth < 1000 ? 2 : 1)}k`
+          : `${Math.round(hz)}`;
         return (
           <span
             key={i}
@@ -359,13 +420,25 @@ function SpectrumAudioPanel({
   );
 
   const headerActions = (
-    <button
-      onClick={e => { e.stopPropagation(); setIsSettingsOpen(true); }}
-      className="p-1 rounded hover:bg-ink/10 text-gray-400 hover:text-gray-200 transition-colors mr-1"
-      title="Waterfall settings"
-    >
-      <Settings size={13} />
-    </button>
+    <div className="flex items-center gap-1">
+      {isZoomed && (
+        <button
+          onClick={e => { e.stopPropagation(); resetZoom(); }}
+          className="px-1.5 py-0.5 rounded text-[0.5625rem] font-bold font-mono text-amber-400 hover:bg-amber-400/10 transition-colors"
+          title="Reset waterfall zoom"
+          data-testid="spectrum-audio-zoom-reset"
+        >
+          {(1 / view.span).toFixed(1)}×
+        </button>
+      )}
+      <button
+        onClick={e => { e.stopPropagation(); setIsSettingsOpen(true); }}
+        className="p-1 rounded hover:bg-ink/10 text-gray-400 hover:text-gray-200 transition-colors mr-1"
+        title="Waterfall settings"
+      >
+        <Settings size={13} />
+      </button>
+    </div>
   );
 
   const settingsModal = isSettingsOpen && (
@@ -534,7 +607,12 @@ function SpectrumAudioPanel({
     const dpr = window.devicePixelRatio || 1;
     const canvasPxWidth = Math.round(canvasCssWidth * dpr);
     return (
-      <div ref={containerRef} className="flex flex-col gap-0">
+      <div
+        ref={containerRef}
+        className="flex flex-col gap-0 select-none"
+        style={{ cursor: isDragging ? "grabbing" : isZoomed ? "grab" : undefined }}
+        onDoubleClick={resetZoom}
+      >
         <canvas
           ref={spectrumCanvasRef}
           width={canvasPxWidth}
