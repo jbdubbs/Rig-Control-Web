@@ -262,6 +262,7 @@ export const NAMESPACED_KEYS = [
 
   // Spectrum scope display settings (SpectrumHamlibPanel.tsx / SpectrumAudioPanel.tsx)
   "spectrum-hamlib-colormap",
+  "spectrum-hamlib-snapHz",
   "spectrum-hamlib-floor",
   "spectrum-hamlib-ceiling",
   "spectrum-hamlib-floor-ft4222",

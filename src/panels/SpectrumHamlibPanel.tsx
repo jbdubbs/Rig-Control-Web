@@ -8,6 +8,19 @@ import { scrollCanvasDown } from "../utils";
 import { lsGet, lsSet, drawDbGridLines, themeInkRgba, drawFilledSpectrumLine, paintWaterfallRow } from "../utils/spectrumCanvas";
 import { useAutoLevel } from "../hooks/useAutoLevel";
 import type { AutoLevelOptions } from "../utils/autoLevel";
+import { useWaterfallZoom } from "../hooks/useWaterfallZoom";
+import {
+  DEFAULT_SNAP_HZ,
+  SNAP_OPTIONS,
+  cursorToFrequencyHz,
+  formatAxisFreqLabel,
+  formatTooltipFreqLabel,
+  fractionToFullFraction,
+  fullFractionToLocalFraction,
+  sanitizeSnapHz,
+  type HorizontalView,
+  type SnapIncrement,
+} from "../utils/waterfallZoom";
 
 // The FT-710 wf1 array is 850 bins; only 790 cover the nominal span (395 per half-span),
 // with 30 guard bins on each side. 850/790 maps pixel position to true frequency.
@@ -108,6 +121,13 @@ function SpectrumHamlibPanel({
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [colorMapId, setColorMapId] = useState(() => lsGet(lsKey("colormap"), "classic"));
+  const [snapHz, setSnapHz] = useState<SnapIncrement>(() =>
+    sanitizeSnapHz(lsGet(lsKey("snapHz"), String(DEFAULT_SNAP_HZ)))
+  );
+  const snapHzRef = useRef(snapHz);
+  snapHzRef.current = snapHz;
+  const lastPointerRef = useRef<{ clientX: number; clientY: number } | null>(null);
+
   const sourceDefaults = SOURCE_DISPLAY_DEFAULTS[spectrumSettings.source];
   const floorDefault = sourceDefaults.floor;
   const ceilingDefault = sourceDefaults.ceiling;
@@ -159,53 +179,79 @@ function SpectrumHamlibPanel({
   const spectrumHeight = Math.floor(heightPx * SPECTRUM_RATIO);
   const waterfallHeight = heightPx - spectrumHeight - 20;
 
-  const freqLabel = useCallback((hz: number): string => {
-    if (hz >= 1_000_000) return `${(hz / 1_000_000).toFixed(3)} MHz`;
-    if (hz >= 1_000) return `${(hz / 1_000).toFixed(1)} kHz`;
-    return `${hz} Hz`;
-  }, []);
-
-  // Tooltip uses 4 decimal places so the displayed value matches the VFO exactly.
-  // 500 Hz snap guarantees the ten-thousandths digit is always 0 or 5.
-  const tooltipFreqLabel = useCallback((hz: number): string => {
-    if (hz >= 1_000_000) return `${(hz / 1_000_000).toFixed(4)} MHz`;
-    if (hz >= 1_000) return `${(hz / 1_000).toFixed(2)} kHz`;
-    return `${hz} Hz`;
-  }, []);
-
-  const hzAtCursor = useCallback((e: React.MouseEvent<HTMLCanvasElement>): number | null => {
+  const computeFreqAtClient = useCallback((clientX: number, rect: DOMRect, currentView: HorizontalView): number | null => {
     const data = latestSpectrumRef.current;
-    if (!data || !data.span || !data.centerFreq) return null;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
+    if (!data || !data.span || !data.centerFreq || rect.width <= 0) return null;
+    const x = clientX - rect.left;
     const fraction = x / rect.width;
-    const scale = data.name === "FT-710" ? FT710_SPAN_SCALE : 1.0;
-    const rawHz = data.centerFreq + (fraction - 0.5) * data.span * scale;
-    return Math.round(rawHz / 100) * 100;
+    const spanScale = data.name === "FT-710" ? FT710_SPAN_SCALE : 1.0;
+    return cursorToFrequencyHz({
+      fraction,
+      view: currentView,
+      centerFreq: data.centerFreq,
+      span: data.span,
+      spanScale,
+      snapHz: snapHzRef.current,
+    });
   }, [latestSpectrumRef]);
 
-  const handleCanvasClick = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
-    const hz = hzAtCursor(e);
-    if (hz === null) return;
-    handleSetFreq(String(hz));
-  }, [hzAtCursor, handleSetFreq]);
-
-  const handleCanvasMouseMove = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
-    const hz = hzAtCursor(e);
-    if (hz === null) { setTooltip(null); setCursorLineX(null); return; }
+  const updateTooltipAtClient = useCallback((clientX: number, clientY: number, currentView: HorizontalView) => {
     const containerRect = canvasContainerRef.current?.getBoundingClientRect();
     if (!containerRect) { setTooltip(null); setCursorLineX(null); return; }
-    const cursorX = e.clientX - containerRect.left;
+    const hz = computeFreqAtClient(clientX, containerRect, currentView);
+    if (hz === null) { setTooltip(null); setCursorLineX(null); return; }
+    const cursorX = clientX - containerRect.left;
     setCursorLineX(cursorX);
     const flipLeft = cursorX + 8 + TOOLTIP_MAX_WIDTH > containerRect.width;
     setTooltip({
       x: flipLeft ? cursorX - TOOLTIP_MAX_WIDTH - 8 : cursorX + 8,
-      y: e.clientY - containerRect.top,
-      label: tooltipFreqLabel(hz),
+      y: clientY - containerRect.top,
+      label: formatTooltipFreqLabel(hz, snapHzRef.current),
     });
-  }, [hzAtCursor, tooltipFreqLabel]);
+  }, [computeFreqAtClient]);
 
-  const handleCanvasMouseLeave = useCallback(() => { setTooltip(null); setCursorLineX(null); }, []);
+  const canRenderCanvas =
+    !isCollapsed &&
+    spectrumEnabled &&
+    connected &&
+    !(spectrumSettings.source === "hamlib" && !spectrumSupported);
+
+  const {
+    view,
+    viewRef,
+    viewDirtyRef,
+    isDragging,
+    isZoomed,
+    resetZoom,
+    consumeDidDrag,
+  } = useWaterfallZoom({
+    containerRef: canvasContainerRef,
+    active: canRenderCanvas,
+    onViewChange: (nextView) => {
+      if (lastPointerRef.current) {
+        updateTooltipAtClient(lastPointerRef.current.clientX, lastPointerRef.current.clientY, nextView);
+      }
+    },
+  });
+
+  const handleCanvasClick = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (consumeDidDrag()) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const hz = computeFreqAtClient(e.clientX, rect, viewRef.current);
+    if (hz === null) return;
+    handleSetFreq(String(hz));
+  }, [consumeDidDrag, computeFreqAtClient, viewRef, handleSetFreq]);
+
+  const handleCanvasMouseMove = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
+    lastPointerRef.current = { clientX: e.clientX, clientY: e.clientY };
+    updateTooltipAtClient(e.clientX, e.clientY, viewRef.current);
+  }, [updateTooltipAtClient, viewRef]);
+
+  const handleCanvasMouseLeave = useCallback(() => {
+    lastPointerRef.current = null;
+    setTooltip(null);
+    setCursorLineX(null);
+  }, []);
 
   useEffect(() => {
     if (isCollapsed) return;
@@ -233,12 +279,18 @@ function SpectrumHamlibPanel({
         return;
       }
 
-      if (data.timestamp === lastDrawnTimestampRef.current) {
+      const viewDirty = viewDirtyRef.current;
+      if (data.timestamp === lastDrawnTimestampRef.current && !viewDirty) {
         animFrameRef.current = requestAnimationFrame(draw);
         return;
       }
       lastDrawnTimestampRef.current = data.timestamp;
+      if (viewDirty) {
+        viewDirtyRef.current = false;
+        wfPainted = false;
+      }
 
+      const { start: viewStart, span: viewSpan } = viewRef.current;
       const ampRange = data.maxLevel - data.minLevel || 1;
 
       const dbValues = new Float32Array(data.amplitudes.length);
@@ -257,24 +309,32 @@ function SpectrumHamlibPanel({
 
         drawDbGridLines(sCtx, w, sh, effFloor, effCeiling);
 
-        const step = w / data.amplitudes.length;
+        const n = data.amplitudes.length;
+        const iMin = Math.max(0, Math.floor(viewStart * n) - 1);
+        const iMax = Math.min(n - 1, Math.ceil((viewStart + viewSpan) * n) + 1);
+        const count = iMax - iMin + 1;
         drawFilledSpectrumLine(
-          sCtx, w, sh, data.amplitudes.length,
-          i => i * step, i => dbValues[i],
+          sCtx, w, sh, count,
+          k => (((iMin + k) / n - viewStart) / viewSpan) * w,
+          k => dbValues[iMin + k],
           effFloor, effCeiling,
           "#22c55e", "rgba(34,197,94,0.25)"
         );
 
         // Center frequency marker line
-        sCtx.save();
-        sCtx.strokeStyle = themeInkRgba(0.45);
-        sCtx.lineWidth = 1;
-        sCtx.setLineDash([4, 4]);
-        sCtx.beginPath();
-        sCtx.moveTo(w / 2, 0);
-        sCtx.lineTo(w / 2, sh);
-        sCtx.stroke();
-        sCtx.restore();
+        const centerFrac = fullFractionToLocalFraction(viewRef.current, 0.5);
+        if (centerFrac >= 0 && centerFrac <= 1) {
+          const cx = centerFrac * w;
+          sCtx.save();
+          sCtx.strokeStyle = themeInkRgba(0.45);
+          sCtx.lineWidth = 1;
+          sCtx.setLineDash([4, 4]);
+          sCtx.beginPath();
+          sCtx.moveTo(cx, 0);
+          sCtx.lineTo(cx, sh);
+          sCtx.stroke();
+          sCtx.restore();
+        }
       }
 
       // --- Waterfall ---
@@ -289,15 +349,16 @@ function SpectrumHamlibPanel({
         const toDb = (raw: number) => data.minLevel + (raw / 255) * ampRange;
 
         if (!wfPainted) {
-          // One-time full repaint for this effect run — a fresh mount, colorMapId change, or
-          // panel resize should show the complete, correctly-colored history immediately.
+          // One-time full repaint for this effect run — a fresh mount, colorMapId change,
+          // zoom/pan update, or panel resize should show the complete, correctly-colored history
+          // immediately.
           const visibleLines = Math.min(lines.length, wh);
           const imageData = wfCtx.createImageData(w, wh);
           const buf32 = new Uint32Array(imageData.data.buffer);
 
           for (let row = 0; row < visibleLines; row++) {
             const line = lines[row];
-            paintWaterfallRow(buf32.subarray(row * w, row * w + w), line, line.length, w, toDb, effFloor, effCeiling, colorMap);
+            paintWaterfallRow(buf32.subarray(row * w, row * w + w), line, line.length, w, toDb, effFloor, effCeiling, colorMap, viewStart, viewSpan);
           }
 
           wfCtx.putImageData(imageData, 0, 0);
@@ -307,7 +368,7 @@ function SpectrumHamlibPanel({
           // row — O(width) instead of rebuilding the full width*height ImageData every frame.
           const newest = lines[0];
           const rowBuf = new Uint32Array(w);
-          paintWaterfallRow(rowBuf, newest, newest.length, w, toDb, effFloor, effCeiling, colorMap);
+          paintWaterfallRow(rowBuf, newest, newest.length, w, toDb, effFloor, effCeiling, colorMap, viewStart, viewSpan);
           scrollCanvasDown(wfCtx, w, wh, rowBuf);
         }
       }
@@ -317,27 +378,28 @@ function SpectrumHamlibPanel({
 
     animFrameRef.current = requestAnimationFrame(draw);
     return () => cancelAnimationFrame(animFrameRef.current);
-  }, [isCollapsed, colorMapId, connected, spectrumEnabled, latestSpectrumRef, waterfallHistoryRef, spectrumHeight, waterfallHeight]);
+  }, [isCollapsed, colorMapId, connected, spectrumEnabled, latestSpectrumRef, waterfallHistoryRef, spectrumHeight, waterfallHeight, viewRef, viewDirtyRef]);
 
   const freqAxisContent = (() => {
     const data = latestSpectrumRef.current;
     if (!data || !data.span || !data.centerFreq) return null;
     const ticks = 5;
-    const centerIdx = Math.floor(ticks / 2);
     const scale = data.name === "FT-710" ? FT710_SPAN_SCALE : 1.0;
+    const visibleSpanHz = data.span * scale * view.span;
     return (
       <div className="relative h-6 select-none">
         {Array.from({ length: ticks }, (_, i) => {
           const frac = i / (ticks - 1);
-          const hz = data.centerFreq + (frac - 0.5) * data.span * scale;
-          const isCenter = i === centerIdx;
+          const fullFrac = fractionToFullFraction(view, frac);
+          const hz = data.centerFreq + (fullFrac - 0.5) * data.span * scale;
+          const isCenter = Math.abs(fullFrac - 0.5) < 0.005;
           return (
             <span
               key={i}
               className={`absolute -translate-x-1/2 ${isCenter ? "text-[0.625rem] font-bold text-gray-200" : "text-[0.5rem] text-gray-400"}`}
               style={{ left: `${frac * 100}%` }}
             >
-              {freqLabel(hz)}
+              {formatAxisFreqLabel(hz, visibleSpanHz)}
             </span>
           );
         })}
@@ -346,13 +408,25 @@ function SpectrumHamlibPanel({
   })();
 
   const headerActions = (
-    <button
-      onClick={e => { e.stopPropagation(); setIsSettingsOpen(true); }}
-      className="p-1 rounded hover:bg-ink/10 text-gray-400 hover:text-gray-200 transition-colors mr-1"
-      title="Spectrum scope settings"
-    >
-      <Settings size={13} />
-    </button>
+    <div className="flex items-center gap-1">
+      {isZoomed && (
+        <button
+          onClick={e => { e.stopPropagation(); resetZoom(); }}
+          className="px-1.5 py-0.5 rounded text-[0.5625rem] font-bold font-mono text-amber-400 hover:bg-amber-400/10 transition-colors"
+          title="Reset waterfall zoom"
+          data-testid="spectrum-hamlib-zoom-reset"
+        >
+          {(1 / view.span).toFixed(1)}×
+        </button>
+      )}
+      <button
+        onClick={e => { e.stopPropagation(); setIsSettingsOpen(true); }}
+        className="p-1 rounded hover:bg-ink/10 text-gray-400 hover:text-gray-200 transition-colors mr-1"
+        title="Spectrum scope settings"
+      >
+        <Settings size={13} />
+      </button>
+    </div>
   );
 
   const settingsModal = isSettingsOpen && (
@@ -628,6 +702,28 @@ function SpectrumHamlibPanel({
             </select>
           </div>
 
+          {/* Click-to-tune snap */}
+          <div className="space-y-2">
+            <label htmlFor="spectrum-hamlib-snap" className="text-[0.625rem] uppercase text-muted font-bold">
+              Click-to-Tune Snap
+            </label>
+            <select
+              id="spectrum-hamlib-snap"
+              data-testid="spectrum-snap-select"
+              value={snapHz}
+              onChange={e => {
+                const val = sanitizeSnapHz(Number(e.target.value));
+                setSnapHz(val);
+                lsSet(lsKey("snapHz"), String(val));
+              }}
+              className="w-full bg-app border border-line rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-emerald-500 transition-all"
+            >
+              {SNAP_OPTIONS.map(opt => (
+                <option key={opt.value} value={opt.value}>{opt.label}</option>
+              ))}
+            </select>
+          </div>
+
           {/* Floor */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
@@ -743,10 +839,11 @@ function SpectrumHamlibPanel({
       onClick: handleCanvasClick,
       onMouseMove: handleCanvasMouseMove,
       onMouseLeave: handleCanvasMouseLeave,
-      style: { cursor: "crosshair" } as React.CSSProperties,
+      style: { cursor: isDragging ? "grabbing" : "crosshair" } as React.CSSProperties,
     };
+    const centerFrac = fullFractionToLocalFraction(view, 0.5);
     return (
-      <div ref={canvasContainerRef} className="flex flex-col gap-0 relative">
+      <div ref={canvasContainerRef} className="flex flex-col gap-0 relative select-none">
         {cursorLineX !== null && (
           <div
             className="pointer-events-none absolute top-0 z-10 w-px bg-ink/30"
@@ -756,10 +853,12 @@ function SpectrumHamlibPanel({
         {/* Waterfall center-frequency marker — a CSS overlay rather than canvas-drawn, so the
             incremental scroll-and-shift optimization in the drawing effect above never bakes
             it into the waterfall's pixel history (it would otherwise smear down every frame). */}
-        <div
-          className="pointer-events-none absolute z-10 w-0 border-l border-dashed border-ink/35"
-          style={{ left: "50%", top: spectrumHeight, height: waterfallHeight }}
-        />
+        {centerFrac >= 0 && centerFrac <= 1 && (
+          <div
+            className="pointer-events-none absolute z-10 w-0 border-l border-dashed border-ink/35"
+            style={{ left: `${centerFrac * 100}%`, top: spectrumHeight, height: waterfallHeight }}
+          />
+        )}
         {tooltip && (
           <div
             className="pointer-events-none absolute z-10 px-1.5 py-0.5 rounded border border-line bg-panel/90 text-[0.6rem] text-emerald-300 whitespace-nowrap"
