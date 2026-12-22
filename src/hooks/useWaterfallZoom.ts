@@ -39,6 +39,8 @@ export function useWaterfallZoom({ containerRef, active, onViewChange }: UseWate
   onViewChangeRef.current = onViewChange;
 
   const scheduleView = useCallback((next: HorizontalView) => {
+    const current = pendingViewRef.current ?? viewRef.current;
+    if (next.start === current.start && next.span === current.span) return;
     pendingViewRef.current = next;
     viewRef.current = next;
     viewDirtyRef.current = true;
@@ -136,12 +138,14 @@ export function useWaterfallZoom({ containerRef, active, onViewChange }: UseWate
       const base = pendingViewRef.current ?? viewRef.current;
       if (e.touches.length === 2) {
         e.preventDefault();
+        isDraggingRef.current = false;
+        setIsDragging(false);
         lastTouchDistRef.current = touchDist(e.touches);
       } else if (e.touches.length === 1 && base.span < 1) {
-        e.preventDefault();
+        // Do not preventDefault here so taps still synthesize click/dblclick;
+        // touchmove calls preventDefault only once horizontal drag passes threshold.
         const rect = el.getBoundingClientRect();
         isDraggingRef.current = true;
-        setIsDragging(true);
         dragStartRef.current = {
           mx: e.touches[0].clientX,
           start: base.start,
@@ -164,20 +168,31 @@ export function useWaterfallZoom({ containerRef, active, onViewChange }: UseWate
         const base = pendingViewRef.current ?? viewRef.current;
         scheduleView(zoomHorizontalViewByRatio(base, cursorFrac, d / prev));
       } else if (e.touches.length === 1 && isDraggingRef.current) {
-        e.preventDefault();
         const dx = e.touches[0].clientX - dragStartRef.current.mx;
-        if (Math.abs(dx) > DRAG_THRESHOLD_PX) didDragRef.current = true;
+        if (!didDragRef.current && Math.abs(dx) <= DRAG_THRESHOLD_PX) return;
+        if (!didDragRef.current) {
+          didDragRef.current = true;
+          setIsDragging(true);
+        }
+        e.preventDefault();
         const currentSpan = (pendingViewRef.current ?? viewRef.current).span;
         scheduleView(panHorizontalView(dragStartRef.current.start, currentSpan, dx, dragStartRef.current.width));
       }
     };
 
     const onTouchEnd = (e: TouchEvent) => {
+      const wasPinching = lastTouchDistRef.current !== null;
       if (e.touches.length < 2) lastTouchDistRef.current = null;
-      if (e.touches.length === 0 && isDraggingRef.current) {
+      if (e.touches.length !== 1 || wasPinching) {
         isDraggingRef.current = false;
         setIsDragging(false);
       }
+    };
+
+    const onTouchCancel = () => {
+      lastTouchDistRef.current = null;
+      isDraggingRef.current = false;
+      setIsDragging(false);
     };
 
     el.addEventListener("wheel", onWheel, { passive: false });
@@ -186,7 +201,8 @@ export function useWaterfallZoom({ containerRef, active, onViewChange }: UseWate
     document.addEventListener("mouseup", onMouseUp);
     el.addEventListener("touchstart", onTouchStart, { passive: false });
     el.addEventListener("touchmove", onTouchMove, { passive: false });
-    el.addEventListener("touchend", onTouchEnd, { passive: false });
+    el.addEventListener("touchend", onTouchEnd);
+    el.addEventListener("touchcancel", onTouchCancel);
 
     return () => {
       el.removeEventListener("wheel", onWheel);
@@ -196,6 +212,10 @@ export function useWaterfallZoom({ containerRef, active, onViewChange }: UseWate
       el.removeEventListener("touchstart", onTouchStart);
       el.removeEventListener("touchmove", onTouchMove);
       el.removeEventListener("touchend", onTouchEnd);
+      el.removeEventListener("touchcancel", onTouchCancel);
+      isDraggingRef.current = false;
+      lastTouchDistRef.current = null;
+      setIsDragging(false);
     };
   }, [active, containerRef, scheduleView]);
 

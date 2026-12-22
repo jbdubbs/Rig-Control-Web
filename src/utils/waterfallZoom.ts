@@ -72,7 +72,7 @@ export function zoomHorizontalViewByRatio(
   const frac = Math.min(1, Math.max(0, cursorFrac));
   const anchor = view.start + frac * view.span;
   const rawNextSpan = view.span / zoomRatio;
-  if (rawNextSpan >= 0.99) return IDENTITY_VIEW;
+  if (zoomRatio < 1 && rawNextSpan >= 0.99) return IDENTITY_VIEW;
   const clampedSpan = Math.min(1, Math.max(1 / MAX_WATERFALL_ZOOM, rawNextSpan));
   const nextStart = anchor - frac * clampedSpan;
   return clampHorizontalView(nextStart, clampedSpan);

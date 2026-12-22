@@ -279,8 +279,9 @@ function SpectrumHamlibPanel({
         return;
       }
 
+      const isNewFrame = data.timestamp !== lastDrawnTimestampRef.current;
       const viewDirty = viewDirtyRef.current;
-      if (data.timestamp === lastDrawnTimestampRef.current && !viewDirty) {
+      if (!isNewFrame && !viewDirty) {
         animFrameRef.current = requestAnimationFrame(draw);
         return;
       }
@@ -297,7 +298,9 @@ function SpectrumHamlibPanel({
       for (let i = 0; i < data.amplitudes.length; i++) {
         dbValues[i] = data.minLevel + (data.amplitudes[i] / 255) * ampRange;
       }
-      autoLevelRef.current.sampleFrame(dbValues, performance.now());
+      if (isNewFrame) {
+        autoLevelRef.current.sampleFrame(dbValues, performance.now());
+      }
       const effFloor = autoLevelRef.current.getEffectiveFloor();
       const effCeiling = autoLevelRef.current.getEffectiveCeiling();
 

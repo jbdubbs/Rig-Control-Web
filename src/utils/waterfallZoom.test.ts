@@ -51,11 +51,20 @@ describe("waterfallZoom horizontal view math", () => {
     expect(atLeft).toEqual({ start: 0, span: 0.5 });
   });
 
-  it("supports pinch ratio zoom", () => {
+  it("supports pinch ratio zoom including small incremental ratios from 1x", () => {
     const zoomed = zoomHorizontalViewByRatio(IDENTITY_VIEW, 0.5, 2);
     expect(zoomed).toEqual({ start: 0.25, span: 0.5 });
     const reset = zoomHorizontalViewByRatio(zoomed, 0.5, 0.5);
     expect(reset).toEqual(IDENTITY_VIEW);
+
+    // Small incremental pinch-out steps (e.g. 1.5px / 200px = 1.0075 per frame)
+    // starting from IDENTITY_VIEW must accumulate rather than snapping back to 1x.
+    let v = IDENTITY_VIEW;
+    for (let i = 0; i < 100; i++) {
+      v = zoomHorizontalViewByRatio(v, 0.5, 201.5 / 200);
+    }
+    expect(v.span).toBeLessThan(0.5);
+    expect(v.start).toBeGreaterThan(0.25);
   });
 
   it("pans horizontally and clamps to [0, 1 - span]", () => {
