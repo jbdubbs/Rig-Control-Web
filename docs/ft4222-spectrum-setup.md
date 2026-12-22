@@ -1,8 +1,8 @@
 # FT-710 Spectrum Scope Setup
 
-The Yaesu FT-710 can stream its live spectrum waterfall to RigControl Web over USB. This requires installing a small driver library (libft4222) from FTDI on your computer, and enabling the feature in the radio's settings.
+The Yaesu FT-710 can stream its live spectrum waterfall to RigControl Web over USB. On Linux (and macOS when `libusb` is installed), RigControl Web communicates with the radio's FT4222H chip directly via system `libusb-1.0` — no proprietary FTDI `libft4222` download is required. On Windows (or as a fallback on Linux/macOS), FTDI's `libft4222` library is used.
 
-This guide covers Linux (Fedora/RHEL and Debian/Ubuntu), macOS, and Windows.
+This guide covers Linux (Arch, Fedora/RHEL, and Debian/Ubuntu), macOS, and Windows.
 
 ---
 
@@ -50,81 +50,19 @@ Bus 001 Device 003: ID 0403:601c Future Technology Devices International, Ltd FT
 
 If nothing appears, check that the USB cable is fully seated and that SCU-LAN10 is enabled in the radio (see above).
 
-### Step 2 — Download libft4222
+### Step 2 — Ensure `libusb-1.0` is installed
 
-FTDI does not publish `libft4222` through any Linux package manager — you must download it directly from FTDI.
+On Linux, `ft4222-scope-reader` loads the system `libusb-1.0` library (`libusb-1.0.so.0`) directly — **you do not need to download or install FTDI's proprietary `libft4222` package**.
 
-Go to the [FT4222H Software Examples page](https://ftdichip.com/software-examples/ft4222h-software-examples/) and download the Linux package. Then extract it:
+The `.deb` and `.rpm` installers depend on `libusb` automatically. If you are running the AppImage or from source, verify `libusb-1.0` is installed:
 
-```bash
-cd ~/Downloads
-tar -xzf libft4222-linux-*.tgz
-cd libft4222-linux-*
-```
+- **Debian / Ubuntu:** `sudo apt install libusb-1.0-0`
+- **Fedora / RHEL:** `sudo dnf install libusb1`
+- **Arch Linux:** `sudo pacman -S libusb`
 
-### Step 3 — Install the library
+*(Optional fallback: if you ever need to force FTDI's proprietary `libft4222.so` instead of `libusb-1.0`, install `libft4222` into `/usr/local/lib`, run `sudo ldconfig`, and start RigControl Web with `FT4222_BACKEND=libft4222`.)*
 
-Run the included installation script:
-
-```bash
-sudo ./install4222.sh
-```
-
-This copies the library to `/usr/local/lib/` and updates the linker cache.
-
-**If the script fails, install manually:**
-
-```bash
-sudo cp build-x86_64/libft4222.so.1.4.4.170 /usr/local/lib/
-sudo ln -sf /usr/local/lib/libft4222.so.1.4.4.170 /usr/local/lib/libft4222.so.1
-sudo ln -sf /usr/local/lib/libft4222.so.1          /usr/local/lib/libft4222.so
-sudo ldconfig
-```
-
-### Step 4 — Verify the library is found
-
-```bash
-ldconfig -p | grep libft4222
-```
-
-You should see at least one line referencing `libft4222.so.1`.
-
-**If you see nothing**, `/usr/local/lib` may not be in the linker's search path — this is common on Debian and Ubuntu. Fix it:
-
-```bash
-echo "/usr/local/lib" | sudo tee /etc/ld.so.conf.d/local.conf
-sudo ldconfig
-```
-
-Then re-run `ldconfig -p | grep libft4222` to confirm.
-
-> **Fedora / RHEL:** If you still get a "not found" error at runtime, also copy the file to `/usr/local/lib64/` and re-run `sudo ldconfig`.
-
-### Step 5 — Fix SELinux context (Fedora / RHEL only)
-
-Fedora and RHEL run SELinux enforcing by default. Apply the correct file context so the library can be loaded:
-
-```bash
-sudo restorecon /usr/local/lib/libft4222.so*
-```
-
-Verify the context is `lib_t`:
-
-```bash
-ls -lZ /usr/local/lib/libft4222.so*
-# Expected: system_u:object_r:lib_t:s0
-```
-
-If `restorecon` does not fix it (context shows `unlabeled_t`):
-
-```bash
-sudo semanage fcontext -a -t lib_t '/usr/local/lib/libft4222\.so.*'
-sudo restorecon /usr/local/lib/libft4222.so*
-```
-
-> **Debian / Ubuntu:** SELinux is not used on these distributions — skip this step entirely.
-
-### Step 6 — Allow non-root access to the USB device
+### Step 3 — Allow non-root access to the USB device
 
 Without this step, RigControl Web would need to run as root to read from the FT4222H. Create a udev rule to grant access automatically:
 
@@ -152,7 +90,7 @@ sudo udevadm trigger
 
 Unplug and reconnect the USB cable so the rule takes effect on the device.
 
-> **Remote desktop / headless setups:** If you connect to this machine via a remote desktop session (e.g. GNOME Remote Desktop/RDP, VNC, X11 forwarding), `uaccess` alone is not enough — only `GROUP="dialout"` will grant your session access. If the scope still reports `device not found (status 2)` after confirming the device is connected and the library is installed, check `getfacl /dev/bus/usb/<bus>/<device>` (from `lsusb`) and confirm your user is in `dialout` (`groups`).
+> **Remote desktop / headless setups:** If you connect to this machine via a remote desktop session (e.g. GNOME Remote Desktop/RDP, VNC, X11 forwarding), `uaccess` alone is not enough — only `GROUP="dialout"` will grant your session access. If the scope still reports `Permission denied opening FT4222 device` (or `device not found (status 2)` when using `libft4222`) after confirming the device is connected, check `getfacl /dev/bus/usb/<bus>/<device>` (from `lsusb`) and confirm your user is in `dialout` (`groups`).
 
 ---
 
@@ -168,11 +106,15 @@ system_profiler SPUSBDataType | grep -A5 "FT4222"
 
 You should see an entry for the FT4222H. If nothing appears, check the USB connection and confirm SCU-LAN10 is enabled in the radio (see above).
 
-### Step 2 — Download and install libft4222
+### Step 2 — Install `libusb` (recommended) or `libft4222`
 
-Go to the [FT4222H Software Examples page](https://ftdichip.com/software-examples/ft4222h-software-examples/) and download the macOS package.
+If you have Homebrew installed, the simplest option is native `libusb`:
 
-Extract the archive and install the library:
+```bash
+brew install libusb
+```
+
+Alternatively, you can download FTDI's macOS `libft4222` package from the [FT4222H Software Examples page](https://ftdichip.com/software-examples/ft4222h-software-examples/), extract it, and install it:
 
 ```bash
 sudo cp libft4222.1.dylib /usr/local/lib/
@@ -185,9 +127,9 @@ Verify the files are in place:
 ls -l /usr/local/lib/libft4222*
 ```
 
-### Step 3 — Remove the macOS quarantine flag
+### Step 3 — Remove the macOS quarantine flag (`libft4222` only)
 
-macOS marks files downloaded from the internet as quarantined. Remove the flag so the library can be loaded:
+If you installed `libusb` via Homebrew in Step 2, skip this step. If you manually downloaded FTDI's `libft4222` archive, macOS marks files downloaded from the internet as quarantined—remove the flag so the library can be loaded:
 
 ```bash
 sudo xattr -d com.apple.quarantine /usr/local/lib/libft4222.1.dylib
@@ -269,13 +211,15 @@ Check the error message shown in the Spectrum Scope settings panel.
 
 | Error | Most likely cause | Fix |
 |-------|-------------------|-----|
-| `libft4222 not found` | Library not installed or not on search path | Redo the install steps for your platform; on Windows, ensure the DLLs are in `%APPDATA%\RigControl Web` |
-| `No FT4222 device found` | Radio not connected, or SCU-LAN10 not enabled | Check USB cable and radio menu |
+| `Neither libusb-1.0 nor libft4222 could be loaded` | `libusb-1.0` not installed on Linux/macOS | Install `libusb` via your package manager (`libusb-1.0-0` / `libusb1` / `libusb` / `brew install libusb`) |
+| `libft4222 not found` | Library not installed or not on search path (Windows or `FT4222_BACKEND=libft4222`) | On Windows, ensure `ftd2xx.dll` and `LibFT4222-64.dll` are in `%APPDATA%\RigControl Web` |
+| `FT4222 device (0403:601c) not found` | Radio powered off, USB disconnected, or `SCU-LAN10` not enabled | Check USB cable, power on radio, enable `SCU-LAN10` and power-cycle |
 | `device not found` + `using the FTDI D2XX driver` (Windows) | The FT4222H driver was replaced with WinUSB or libusb | Restore the stock FTDI driver — see Windows Step 2 |
-| `LIBUSB_ERROR_ACCESS` / permission denied (Linux) | udev rule missing or not applied | Redo Linux Step 6 and replug the USB cable |
-| `device not found (status 2)` despite `lsusb` showing the device (Linux) | Permission denied on the device node — common over remote desktop/RDP sessions, where `uaccess` ACLs are not granted | Redo Linux Step 6 with `GROUP="dialout"`, confirm your user is in `dialout` (`groups`), then replug the USB cable |
-| `device not found` on macOS | USB access blocked by macOS security | Check **System Settings → Privacy & Security** for blocked USB access; also verify the quarantine flag was removed (macOS Step 3) |
-| `libft4222 not found` on macOS | Quarantine flag still set | Run the `xattr -d` command from macOS Step 3 |
+| `Permission denied opening FT4222 device` / `LIBUSB_ERROR_ACCESS` (Linux) | udev rule missing or not applied | Redo Linux Step 3 and replug the USB cable |
+| `FT4222 USB interface is busy` (Linux/macOS) | Another app (e.g. `wfview`) has the FT4222 interface open | Close the other application using the FT-710 scope |
+| `device not found (status 2)` despite `lsusb` showing the device (Linux, `libft4222` backend) | Permission denied on the device node — common over remote desktop/RDP sessions, where `uaccess` ACLs are not granted | Redo Linux Step 3 with `GROUP="dialout"`, confirm your user is in `dialout` (`groups`), then replug the USB cable |
+| `device not found` on macOS | USB access blocked by macOS security | Check **System Settings → Privacy & Security** for blocked USB access; if using `libft4222`, also verify the quarantine flag was removed |
+| `libft4222 not found` on macOS | Quarantine flag still set (when using `libft4222`) | Run `brew install libusb` or remove the quarantine flag with `xattr -d` |
 
 ### Check the debug log
 
@@ -293,6 +237,6 @@ npm run dev -- --debug-spectrum
 
 Output appears in the terminal where you launched the app.
 
-### libft4222 is not available from package managers
+### Selecting a backend manually (Linux / macOS)
 
-FTDI does not publish `libft4222` to any Linux distribution's package repositories (DNF, APT, AUR, etc.) as of mid-2026. It must always be installed manually from FTDI's website as described above.
+By default on Linux and macOS, `ft4222-scope-reader` loads the open-source system `libusb-1.0` library (`libusb-1.0.so.0` / `libusb-1.0.0.dylib`) and only falls back to FTDI's proprietary `libft4222` if `libusb-1.0` is not present. You can override this with `FT4222_BACKEND=libusb` or `FT4222_BACKEND=libft4222` in the environment.
