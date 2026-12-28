@@ -1,7 +1,14 @@
 /*
- * Unit and ABI tests for ft4222-scope-reader.c's native libusb-1.0 backend.
+ * Unit and ABI tests for ft4222-scope-reader.c's libusb-1.0 path: the
+ * clean-room FT4222H module (ft4222-usb.c, compiled into the reader) and the
+ * reader's adapter over it.
  *
- * Build & run (Linux):
+ * The module tests (ABI layout, header stripping, the review-d071c8460a
+ * error-path checks) were written by the clean-room implementer, from the
+ * module's own sources and libusb's public header only; see
+ * docs/ft4222-cleanroom-log.md.
+ *
+ * Build & run (Linux; needs the libusb-1.0 development header):
  *   gcc -Wall -Wextra -Werror -Wno-unused-function -O2 \
  *     -o /tmp/ft4222-scope-reader-test tests/ft4222-scope-reader.test.c -ldl
  *   /tmp/ft4222-scope-reader-test
@@ -16,183 +23,185 @@
 #define FT4222_SCOPE_READER_UNIT_TEST
 #include "../ft4222-scope-reader.c"
 
-/* Verify exact ABI parity between our dlopen structs and real libusb-1.0 */
-#define CHECK_STRUCT(ours, theirs) \
-    _Static_assert(sizeof(struct ours) == sizeof(struct theirs), "sizeof mismatch: " #ours)
-#define CHECK_FIELD(ours, theirs, field) \
-    _Static_assert(offsetof(struct ours, field) == offsetof(struct theirs, field), \
-                   "offsetof mismatch: " #ours "." #field)
+/* ---------- Module: mirrored libusb ABI matches the real header ---------- */
 
-CHECK_STRUCT(lusb_device_descriptor, libusb_device_descriptor);
-CHECK_FIELD(lusb_device_descriptor, libusb_device_descriptor, idVendor);
-CHECK_FIELD(lusb_device_descriptor, libusb_device_descriptor, idProduct);
-CHECK_FIELD(lusb_device_descriptor, libusb_device_descriptor, bNumConfigurations);
+_Static_assert(sizeof(struct lu_device_descriptor) == sizeof(struct libusb_device_descriptor), "desc");
+_Static_assert(offsetof(struct lu_device_descriptor, idVendor) ==
+               offsetof(struct libusb_device_descriptor, idVendor), "vid");
+_Static_assert(offsetof(struct lu_device_descriptor, idProduct) ==
+               offsetof(struct libusb_device_descriptor, idProduct), "pid");
+#define CHK(f) _Static_assert(offsetof(struct lu_transfer, f) == \
+                              offsetof(struct libusb_transfer, f), #f);
+CHK(dev_handle) CHK(flags) CHK(endpoint) CHK(type) CHK(timeout) CHK(status)
+CHK(length) CHK(actual_length) CHK(callback) CHK(user_data) CHK(buffer)
+CHK(num_iso_packets) CHK(iso_packet_desc)
+_Static_assert(sizeof(struct lu_transfer) == sizeof(struct libusb_transfer), "xfer");
+_Static_assert(LU_TRANSFER_COMPLETED == LIBUSB_TRANSFER_COMPLETED &&
+               LU_TRANSFER_STALL == LIBUSB_TRANSFER_STALL &&
+               LU_TRANSFER_NO_DEVICE == LIBUSB_TRANSFER_NO_DEVICE &&
+               LU_TRANSFER_CANCELLED == LIBUSB_TRANSFER_CANCELLED &&
+               LU_TRANSFER_OVERFLOW == LIBUSB_TRANSFER_OVERFLOW, "transfer status");
+_Static_assert(LU_ERROR_BUSY == LIBUSB_ERROR_BUSY && LU_ERROR_ACCESS == LIBUSB_ERROR_ACCESS &&
+               LU_ERROR_INTERRUPTED == LIBUSB_ERROR_INTERRUPTED &&
+               LU_ERROR_NO_DEVICE == LIBUSB_ERROR_NO_DEVICE, "error codes");
 
-CHECK_STRUCT(lusb_endpoint_descriptor, libusb_endpoint_descriptor);
-CHECK_FIELD(lusb_endpoint_descriptor, libusb_endpoint_descriptor, bEndpointAddress);
-CHECK_FIELD(lusb_endpoint_descriptor, libusb_endpoint_descriptor, bmAttributes);
-CHECK_FIELD(lusb_endpoint_descriptor, libusb_endpoint_descriptor, wMaxPacketSize);
-CHECK_FIELD(lusb_endpoint_descriptor, libusb_endpoint_descriptor, extra);
+/* ---------- Module: per-packet header stripping ---------- */
 
-CHECK_STRUCT(lusb_interface_descriptor, libusb_interface_descriptor);
-CHECK_FIELD(lusb_interface_descriptor, libusb_interface_descriptor, bInterfaceNumber);
-CHECK_FIELD(lusb_interface_descriptor, libusb_interface_descriptor, bNumEndpoints);
-CHECK_FIELD(lusb_interface_descriptor, libusb_interface_descriptor, endpoint);
-
-CHECK_STRUCT(lusb_interface, libusb_interface);
-CHECK_FIELD(lusb_interface, libusb_interface, altsetting);
-CHECK_FIELD(lusb_interface, libusb_interface, num_altsetting);
-
-CHECK_STRUCT(lusb_config_descriptor, libusb_config_descriptor);
-CHECK_FIELD(lusb_config_descriptor, libusb_config_descriptor, bNumInterfaces);
-CHECK_FIELD(lusb_config_descriptor, libusb_config_descriptor, interface);
-
-CHECK_STRUCT(lusb_iso_packet_descriptor, libusb_iso_packet_descriptor);
-CHECK_STRUCT(lusb_transfer, libusb_transfer);
-CHECK_FIELD(lusb_transfer, libusb_transfer, dev_handle);
-CHECK_FIELD(lusb_transfer, libusb_transfer, flags);
-CHECK_FIELD(lusb_transfer, libusb_transfer, endpoint);
-CHECK_FIELD(lusb_transfer, libusb_transfer, type);
-CHECK_FIELD(lusb_transfer, libusb_transfer, timeout);
-CHECK_FIELD(lusb_transfer, libusb_transfer, status);
-CHECK_FIELD(lusb_transfer, libusb_transfer, length);
-CHECK_FIELD(lusb_transfer, libusb_transfer, actual_length);
-CHECK_FIELD(lusb_transfer, libusb_transfer, callback);
-CHECK_FIELD(lusb_transfer, libusb_transfer, user_data);
-CHECK_FIELD(lusb_transfer, libusb_transfer, buffer);
-CHECK_FIELD(lusb_transfer, libusb_transfer, num_iso_packets);
-
-_Static_assert(LUSB_ENDPOINT_IN == LIBUSB_ENDPOINT_IN, "ENDPOINT_IN");
-_Static_assert(LUSB_ENDPOINT_OUT == LIBUSB_ENDPOINT_OUT, "ENDPOINT_OUT");
-_Static_assert(LUSB_REQUEST_TYPE_VENDOR == LIBUSB_REQUEST_TYPE_VENDOR, "REQUEST_TYPE_VENDOR");
-_Static_assert(LUSB_TRANSFER_TYPE_BULK == LIBUSB_TRANSFER_TYPE_BULK, "TRANSFER_TYPE_BULK");
-_Static_assert(LUSB_ERROR_ACCESS == LIBUSB_ERROR_ACCESS, "ERROR_ACCESS");
-_Static_assert(LUSB_ERROR_NO_DEVICE == LIBUSB_ERROR_NO_DEVICE, "ERROR_NO_DEVICE");
-_Static_assert(LUSB_ERROR_NOT_FOUND == LIBUSB_ERROR_NOT_FOUND, "ERROR_NOT_FOUND");
-_Static_assert(LUSB_ERROR_BUSY == LIBUSB_ERROR_BUSY, "ERROR_BUSY");
-_Static_assert(LUSB_ERROR_TIMEOUT == LIBUSB_ERROR_TIMEOUT, "ERROR_TIMEOUT");
-_Static_assert(LUSB_ERROR_INTERRUPTED == LIBUSB_ERROR_INTERRUPTED, "ERROR_INTERRUPTED");
-_Static_assert(LUSB_ERROR_NOT_SUPPORTED == LIBUSB_ERROR_NOT_SUPPORTED, "ERROR_NOT_SUPPORTED");
-_Static_assert(LUSB_TRANSFER_COMPLETED == LIBUSB_TRANSFER_COMPLETED, "TRANSFER_COMPLETED");
-_Static_assert(LUSB_TRANSFER_ERROR == LIBUSB_TRANSFER_ERROR, "TRANSFER_ERROR");
-_Static_assert(LUSB_TRANSFER_TIMED_OUT == LIBUSB_TRANSFER_TIMED_OUT, "TRANSFER_TIMED_OUT");
-_Static_assert(LUSB_TRANSFER_CANCELLED == LIBUSB_TRANSFER_CANCELLED, "TRANSFER_CANCELLED");
-_Static_assert(LUSB_TRANSFER_STALL == LIBUSB_TRANSFER_STALL, "TRANSFER_STALL");
-_Static_assert(LUSB_TRANSFER_NO_DEVICE == LIBUSB_TRANSFER_NO_DEVICE, "TRANSFER_NO_DEVICE");
-_Static_assert(LUSB_TRANSFER_OVERFLOW == LIBUSB_TRANSFER_OVERFLOW, "TRANSFER_OVERFLOW");
-
-static void test_strip_packets(void) {
-    uint8_t out[4096];
-
-    /* 1. Status-only 2-byte keepalive packet -> 0 payload bytes */
-    uint8_t keepalive[2] = { 0x01, 0x60 };
-    assert(ft4222_strip_in_packets(keepalive, 2, 512, out, sizeof(out)) == 0);
-
-    /* 2. Multi-packet High-Speed transfer: 2 full 512B packets + 1 short 10B packet */
-    uint8_t raw[512 * 2 + 10];
-    memset(raw, 0, sizeof(raw));
-    raw[0] = 0x01; raw[1] = 0x60;
-    for (int i = 0; i < 510; i++) raw[2 + i] = (uint8_t)(i & 0xFF);
-    raw[512] = 0x01; raw[513] = 0x60;
-    for (int i = 0; i < 510; i++) raw[514 + i] = (uint8_t)((i + 100) & 0xFF);
-    raw[1024] = 0x01; raw[1025] = 0x60;
-    for (int i = 0; i < 8; i++) raw[1026 + i] = (uint8_t)(0xA0 + i);
-
-    int n = ft4222_strip_in_packets(raw, (int)sizeof(raw), 512, out, (int)sizeof(out));
-    assert(n == 510 + 510 + 8);
-    assert(out[0] == 0x00 && out[509] == (uint8_t)(509 & 0xFF));
-    assert(out[510] == 100 && out[1019] == (uint8_t)((509 + 100) & 0xFF));
-    assert(out[1020] == 0xA0 && out[1027] == 0xA7);
-
-    /* 3. Truncation at remaining_cap */
-    int n2 = ft4222_strip_in_packets(raw, (int)sizeof(raw), 512, out, 600);
-    assert(n2 == 600);
-    assert(out[599] == (uint8_t)((89 + 100) & 0xFF));
-
-    /* 4. Full-Speed 64-byte packet stride */
-    uint8_t fs_raw[64 + 6];
-    memset(fs_raw, 0, sizeof(fs_raw));
-    fs_raw[0] = 0x01; fs_raw[1] = 0x60;
-    for (int i = 0; i < 62; i++) fs_raw[2 + i] = (uint8_t)(0x10 + i);
-    fs_raw[64] = 0x01; fs_raw[65] = 0x60;
-    for (int i = 0; i < 4; i++) fs_raw[66 + i] = (uint8_t)(0xF0 + i);
-    int n3 = ft4222_strip_in_packets(fs_raw, (int)sizeof(fs_raw), 64, out, (int)sizeof(out));
-    assert(n3 == 66);
-    assert(out[0] == 0x10 && out[61] == (uint8_t)(0x10 + 61));
-    assert(out[62] == 0xF0 && out[65] == 0xF3);
-
-    /* 5. Invalid/degenerate inputs */
-    assert(ft4222_strip_in_packets(raw, 0, 512, out, 100) == 0);
-    assert(ft4222_strip_in_packets(raw, 10, 2, out, 100) == 0);
-    assert(ft4222_strip_in_packets(raw, 10, 512, out, 0) == 0);
+static void test_absorb_in(void) {
+    static struct ft4222u d;
+    memset(&d, 0, sizeof d);
+    d.pkt = 512;
+    /* One frame as observed: a 4096-byte transfer (8 x 512) + an 18-byte transfer */
+    static uint8_t a[4096], b[18], want[4096];
+    int k = 0;
+    for (int p = 0; p < 8; p++) {
+        a[p * 512] = 2; a[p * 512 + 1] = 0;
+        for (int j = 2; j < 512; j++) { a[p * 512 + j] = (uint8_t)k; want[k] = (uint8_t)k; k++; }
+    }
+    b[0] = 2; b[1] = 0;
+    for (int j = 2; j < 18; j++) { b[j] = (uint8_t)k; want[k] = (uint8_t)k; k++; }
+    assert(k == 4096);
+    uint8_t hdr[2] = { 2, 0 };
+    absorb_in(&d, hdr, 2);
+    assert(d.acc_len == 0 && d.st.header_only == 1);
+    absorb_in(&d, a, 4096);
+    absorb_in(&d, b, 18);
+    assert(d.acc_len == 4096 && memcmp(d.acc, want, 4096) == 0);
+    assert(d.st.in_packets == 10 && d.st.odd_headers == 0);
+    uint8_t one[1] = { 2 };
+    absorb_in(&d, one, 1);
+    assert(d.fatal == FT4222U_ERR_PROTO);
 }
 
-static void test_out_cb_fast_fail(void) {
-    lusb_spi_xfer_state_t st;
-    struct lusb_transfer xfer;
+/* ---------- Module: error paths with fake libusb functions ---------- */
 
-    /* STALL sets in_err immediately */
-    memset(&st, 0, sizeof(st));
-    memset(&xfer, 0, sizeof(xfer));
-    st.out_in_flight = 1;
-    xfer.user_data = &st;
-    xfer.status = LUSB_TRANSFER_STALL;
-    xfer.length = 4096;
-    xfer.actual_length = 0;
-    lusb_out_cb(&xfer);
-    assert(st.out_in_flight == 0);
-    assert(st.out_done == 1);
-    assert(st.out_ok == 0);
-    assert(st.in_err == LUSB_TRANSFER_STALL);
+static struct lu_transfer t_out, t_in;
+static uint8_t t_in_buf[512];
+static int t_pumps;
 
-    /* Short OUT write sets LUSB_TRANSFER_ERROR immediately */
-    memset(&st, 0, sizeof(st));
-    memset(&xfer, 0, sizeof(xfer));
-    st.out_in_flight = 1;
-    xfer.user_data = &st;
-    xfer.status = LUSB_TRANSFER_COMPLETED;
-    xfer.length = 4096;
-    xfer.actual_length = 512;
-    lusb_out_cb(&xfer);
-    assert(st.out_done == 1);
-    assert(st.out_ok == 0);
-    assert(st.in_err == LUSB_TRANSFER_ERROR);
+static int fake_submit_ok(struct lu_transfer *t) { (void)t; return LU_SUCCESS; }
+static int fake_submit_nodev(struct lu_transfer *t) { (void)t; return LU_ERROR_NO_DEVICE; }
+static const char *fake_name(int c) { return c == LU_ERROR_NO_DEVICE ? "LIBUSB_ERROR_NO_DEVICE" : "ERR"; }
 
-    /* Full OUT write succeeds with in_err == 0 */
-    memset(&st, 0, sizeof(st));
-    memset(&xfer, 0, sizeof(xfer));
-    st.out_in_flight = 1;
-    xfer.user_data = &st;
-    xfer.status = LUSB_TRANSFER_COMPLETED;
-    xfer.length = 4096;
-    xfer.actual_length = 4096;
-    lusb_out_cb(&xfer);
-    assert(st.out_done == 1);
-    assert(st.out_ok == 1);
-    assert(st.in_err == 0);
+/* OUT completes with STALL on the first pump; IN keeps returning header-only packets. */
+static int fake_events_stall(void *ctx, struct timeval *tv, int *c) {
+    (void)ctx; (void)tv; (void)c;
+    t_pumps++;
+    t_in.status = LU_TRANSFER_COMPLETED; t_in.actual_length = 2;
+    t_in_buf[0] = 2; t_in_buf[1] = 0;
+    in_cb(&t_in);
+    if (t_pumps == 1) { t_out.status = LU_TRANSFER_STALL; out_cb(&t_out); }
+    struct timespec ts = { 0, 2000000 };
+    nanosleep(&ts, NULL);
+    return 0;
 }
 
-static void test_dlopen_libusb(void) {
-    assert(lusb_load_library() == 1);
-    assert(p_lusb_init != NULL);
-    assert(p_lusb_exit != NULL);
-    assert(p_lusb_control_transfer != NULL);
-    assert(p_lusb_bulk_transfer != NULL);
-    assert(p_lusb_submit_transfer != NULL);
-    assert(p_lusb_handle_events_timeout_completed != NULL);
+static void *fake_devs[1] = { (void *)1 };
+static long fake_list(void *ctx, void ***l) { (void)ctx; *l = fake_devs; return 1; }
+static void fake_free(void **l, int u) { (void)l; (void)u; }
+static int fake_desc_match(void *dev, struct lu_device_descriptor *dd) {
+    (void)dev; memset(dd, 0, sizeof *dd); dd->idVendor = FT4222U_VID; dd->idProduct = FT4222U_PID; return 0;
+}
+static int fake_desc_other(void *dev, struct lu_device_descriptor *dd) {
+    (void)dev; memset(dd, 0, sizeof *dd); dd->idVendor = 0x1234; return 0;
+}
+static int fake_open(void *dev, void **h) { (void)dev; *h = (void *)2; return 0; }
 
-    lusb_context *ctx = NULL;
-    assert(p_lusb_init(&ctx) == LUSB_SUCCESS);
-    assert(ctx != NULL);
-    p_lusb_exit(ctx);
-    close_lib(g_lusb_lib);
-    g_lusb_lib = NULL;
+static void test_module_error_paths(void) {
+    /* A failed OUT ends the frame at once instead of waiting out the timeout. */
+    static struct ft4222u d;
+    static uint8_t frame[4096];
+    memset(&d, 0, sizeof d);
+    d.pkt = 512; d.h = (void *)2; d.out = &t_out; d.in[0] = &t_in; d.inbuf[0] = t_in_buf;
+    t_in.user_data = &d; t_in.buffer = t_in_buf; t_in.length = 512;
+    d.lu.submit_transfer = fake_submit_ok;
+    d.lu.handle_events_timeout_completed = fake_events_stall;
+    d.lu.error_name = fake_name;
+    int64_t t0 = now_ms();
+    int r = ft4222u_read_frame(&d, frame, 2000);
+    assert(r == FT4222U_ERR_USB && now_ms() - t0 < 100 && t_pumps == 1);
+
+    /* A failed IN resubmit reports the libusb error name and maps to GONE. */
+    static struct ft4222u e;
+    memset(&e, 0, sizeof e);
+    e.pkt = 512; e.in[0] = &t_in; t_in.user_data = &e;
+    e.lu.submit_transfer = fake_submit_nodev; e.lu.error_name = fake_name;
+    t_in.status = LU_TRANSFER_COMPLETED; t_in.actual_length = 2;
+    in_cb(&t_in);
+    assert(e.fatal == FT4222U_ERR_GONE && strstr(e.errmsg, "LIBUSB_ERROR_NO_DEVICE"));
+
+    /* "Not found" text only when nothing matched. */
+    static struct ft4222u f, g;
+    memset(&f, 0, sizeof f);
+    f.lu.get_device_list = fake_list; f.lu.free_device_list = fake_free; f.lu.open = fake_open;
+    f.lu.error_name = fake_name; f.lu.get_device_descriptor = fake_desc_match;
+    assert(find_and_open(&f) == FT4222U_OK && f.errmsg[0] == 0);
+    memset(&g, 0, sizeof g);
+    g.lu = f.lu; g.lu.get_device_descriptor = fake_desc_other;
+    assert(find_and_open(&g) == FT4222U_ERR_NODEV && strstr(g.errmsg, "no FT4222H"));
+}
+
+/* ---------- Reader: libusb availability probe ---------- */
+
+static void test_library_available(void) {
+    /* CI installs libusb-1.0, so the module's loader must find every symbol. */
+    assert(lusb_library_available() == 1);
+}
+
+/* ---------- Reader: adapter keeps the byte stream contiguous ---------- */
+
+static uint32_t fake_counter;
+static int fake_frames, fake_fail_after = -1;
+
+static int fake_read_frame(struct ft4222u *d, uint8_t *frame, int timeout_ms) {
+    (void)d; (void)timeout_ms;
+    if (fake_fail_after >= 0 && fake_frames >= fake_fail_after)
+        return FT4222U_ERR_GONE;
+    fake_frames++;
+    for (int i = 0; i < FT4222U_FRAME_SIZE; i++)
+        frame[i] = (uint8_t)(fake_counter++ * 7u + 3u);
+    return FT4222U_OK;
+}
+
+static void test_adapter_stream(void) {
+    static struct ft4222u dummy;
+    lusb_read_frame = fake_read_frame;
+    g_lusb_dev = &dummy;
+    g_lusb_buf_pos = FT4222U_FRAME_SIZE;
+    fake_counter = 0; fake_frames = 0; fake_fail_after = -1;
+
+    /* Mixed sizes, as resync_frame() asks for: whole frames, then the rest
+     * of a frame after a sync hit, then whole frames again. */
+    static const uint16_t sizes[] = { 4096, 100, 3996, 4093, 4096, 1, 4096 };
+    static uint8_t buf[FT4222U_FRAME_SIZE];
+    uint32_t expect = 0;
+    for (size_t s = 0; s < sizeof sizes / sizeof sizes[0]; s++) {
+        uint16_t got = 0;
+        assert(lusb_spi_single_read(buf, sizes[s], &got) == FT_OK && got == sizes[s]);
+        for (int i = 0; i < sizes[s]; i++, expect++)
+            assert(buf[i] == (uint8_t)(expect * 7u + 3u));
+    }
+    /* Only as many frames as the bytes needed (no frame read and dropped). */
+    assert(fake_frames == (int)((expect + FT4222U_FRAME_SIZE - 1) / FT4222U_FRAME_SIZE));
+
+    /* A module error is reported as a failed read, with nothing returned. */
+    fake_fail_after = fake_frames;
+    g_lusb_buf_pos = FT4222U_FRAME_SIZE;
+    uint16_t got = 1;
+    assert(lusb_spi_single_read(buf, 4096, &got) == 4 && got == 0);
+
+    /* No device: fails without calling the module. */
+    g_lusb_dev = NULL;
+    int before = fake_frames;
+    assert(lusb_spi_single_read(buf, 10, &got) == 4 && got == 0 && fake_frames == before);
+    lusb_read_frame = ft4222u_read_frame;
 }
 
 int main(void) {
-    test_strip_packets();
-    test_out_cb_fast_fail();
-    test_dlopen_libusb();
+    test_absorb_in();
+    test_module_error_paths();
+    test_library_available();
+    test_adapter_stream();
     printf("ft4222-scope-reader C ABI/unit tests passed\n");
     return 0;
 }
