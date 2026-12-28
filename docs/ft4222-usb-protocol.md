@@ -47,7 +47,8 @@ passes, named as in FTDI's public API):
 4. `FT4222_SPIMaster_Init(ioLine = 1 (single), clock = 6 (divide by 64), cpol = 1 (idle high), cpha = 0 (leading edge), ssoMap = 0x01)`
 5. `FT4222_SetClock(0)`
 6. `FT_Purge(RX | TX)` (RX = 1, TX = 2)
-7. repeated `FT4222_SPIMaster_SingleRead(4096 bytes, end transaction)`, one per frame
+7. repeated `FT4222_SPIMaster_SingleRead(4096 bytes, isEndTransaction = 0)`, one
+   per frame (the reader does not end the SPI transaction between frames)
 8. on SIGTERM: `FT4222_UnInitialize`, `FT_Close`
 
 ## 2. Device
@@ -74,8 +75,8 @@ All vendor requests were to the device recipient: host-to-device `bmRequestType`
 
 ### 3.1 Index
 
-**Observed:** the first request (`0x00`, value 0) used `wIndex 0`. Every other
-vendor request used `wIndex 1`.
+**Observed:** two vendor requests used `wIndex 0`: the first request (`0x00`,
+value 0) and `0x05` (section 3.3). Every other vendor request used `wIndex 1`.
 
 **Inferred:** `wIndex 1` selects the first channel ("FT4222 A"), which streams
 on interface 0. The capture alone does not show why the index is 1 rather than
@@ -144,7 +145,7 @@ carries its argument. Index is always `0x0001`.
 
 Sequence for `FT4222_SPIMaster_Init(1, 6, 1, 0, 0x01)`, in this order:
 
-| # | wValue | Low byte | High byte | Matches argument |
+| # | wValue | Low byte | High byte | Probable argument (strength: see below) |
 |---|---|---|---|---|
 | 1 | `0x0049` | `0x49` | 0 | none (**unknown**) |
 | 2 | `0x0142` | `0x42` | 1 | ioLine = 1 (single I/O) |
@@ -159,20 +160,36 @@ Then, for `FT4222_SetClock(0)`:
 
 | 9 | `0x0004` | `0x04` | 0 | clock = 0 |
 
-**Inferred** (each argument value appears as the high byte of exactly one
-request, and each request is the only one carrying it):
+**Inferred**, with evidence of different strength:
 
-- `0x42` = SPI I/O lines, `0x44` = SPI clock divider, `0x45` = clock idle
-  level (cpol), `0x46` = capture edge (cpha), `0x48` = chip-select mask.
-- `0x05` with 3 puts the chip into the mode this call sets up (SPI master). It
-  is sent last, after all SPI settings.
-- `0x04` = system clock selection; argument 0 selects the 60 MHz system clock
-  (in FTDI's public `libft4222.h`, `SYS_CLK_60 = 0`). With divider
-  64 that gives a 937.5 kHz SPI clock, which matches the measured frame period
-  (section 4).
+- `0x44` = SPI clock divider. **Firm:** 6 is the only argument with that value,
+  and it appears on `0x44` alone.
+- `0x42` = SPI I/O lines, `0x45` = clock idle level (cpol), `0x46` = capture
+  edge (cpha), `0x48` = chip-select mask. **Provisional:** their values match
+  (1, 1, 0, 1), but values 1 and 0 each appear on several requests, so the
+  values alone do not pick out which request carries which argument. The
+  mapping rests on the requests being sent in the same order as the
+  function's parameters (ioLine, clock, cpol, cpha, ssoMap), which `0x44`
+  confirms for the clock. `0x46` and `0x43` both carry 0, so in this capture
+  either could be cpha.
+- `0x05` with 3 puts the chip into the mode this call sets up (SPI master).
+  **Provisional:** it carries no argument of the call; the conclusion rests on
+  it being the last request of `FT4222_SPIMaster_Init`, after all SPI
+  settings.
+- `0x04` = system clock selection, argument 0 = the 60 MHz system clock (in
+  FTDI's public `libft4222.h`, `SYS_CLK_60 = 0`). **Firm for the value,
+  provisional for the name:** it is the only configuration request sent for
+  `FT4222_SetClock(0)`, the next call after `FT4222_SPIMaster_Init`. With
+  divider 64 this gives a 937.5 kHz SPI clock, which matches the measured
+  frame period (section 4).
 
-**Unknown:** `0x49` and `0x43`, both sent with 0. Reproduce them as observed,
-in the same position.
+The provisional names do not affect an implementation that sends the exact
+values in section 6 in the exact order. Confirming them needs a second capture
+in which `FT4222_SPIMaster_Init` is called with different arguments (for
+example cpol 0, cpha 1, chip select 1); that is an open item, not done here.
+
+**Unknown:** `0x49` and `0x43`, both sent with 0 (`0x43` could instead be
+cpha, as above). Reproduce them as observed, in the same position.
 
 **Observed:** the order is SPI settings first, then mode (`0x05`), then system
 clock (`0x04`). Keep this order.

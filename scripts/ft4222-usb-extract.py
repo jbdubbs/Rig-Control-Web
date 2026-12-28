@@ -18,7 +18,7 @@ request meanings; that belongs in the protocol write-up.
 """
 import struct
 import sys
-from collections import Counter, OrderedDict
+from collections import Counter
 
 LINKTYPE_USB_LINUX = 189
 LINKTYPE_USB_LINUX_MMAPPED = 220
