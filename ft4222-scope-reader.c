@@ -146,8 +146,11 @@ static uint8_t         g_frame[FRAME_SIZE];
  *
  * The FT4222H protocol lives in ft4222-usb.c, a clean-room module written
  * only from docs/ft4222-usb-protocol.md (a usbmon capture of FTDI's own
- * libft4222); see docs/ft4222-cleanroom-log.md. This file only calls its
- * public interface (ft4222-usb.h). It is compiled into this translation unit
+ * libft4222); see docs/ft4222-cleanroom-log.md. This file calls its public
+ * ft4222u_* interface (ft4222-usb.h), plus the module's internal
+ * load_libusb() and the struct ft4222u it fills, for the backend-selection
+ * probe in lusb_library_available().
+ * Nothing here changes the module. It is compiled into this translation unit
  * so every existing build command (Makefile-less gcc/clang one-liners in
  * scripts/, CI and Docker) keeps working unchanged.
  * ========================================================================== */
@@ -169,7 +172,7 @@ static uint8_t         g_frame[FRAME_SIZE];
  * immediate reopen never cleared a sync slip (0 of 296), while closing,
  * waiting at least 1 s and reopening cleared every one (8 of 8). See
  * docs/ft4222-cleanroom-log.md, "Long runs". */
-#define LUSB_REOPEN_GAP_US     1000000
+#define LUSB_REOPEN_GAP_S      1
 
 static struct ft4222u *g_lusb_dev = NULL;
 /* Frame source; tests/ft4222-scope-reader.test.c swaps in a fake. */
@@ -183,9 +186,11 @@ static uint8_t g_lusb_buf[FT4222U_FRAME_SIZE];
 static int     g_lusb_buf_pos = FT4222U_FRAME_SIZE;   /* == size: buffer empty */
 
 /* Backend selection only: can libusb-1.0 be loaded with every symbol the
- * module needs? Uses the module's own loader (same library names, same
- * checks) on a throwaway handle, so the answer matches what ft4222u_open()
- * will find. */
+ * module needs? This is the one place this file reaches past ft4222-usb.h:
+ * it calls the module's internal load_libusb() on a throwaway struct
+ * ft4222u and closes the library it opened (possible because the module is
+ * compiled into this file). Same library names, same checks, so the answer
+ * matches what ft4222u_open() will find. */
 static int lusb_library_available(void) {
     static struct ft4222u probe;
     memset(&probe, 0, sizeof probe);
@@ -408,7 +413,7 @@ static int setup_device(void) {
     if (g_backend == BACKEND_LIBUSB) {
         if (g_lusb_dev) {
             lusb_close_device();
-            usleep(LUSB_REOPEN_GAP_US);
+            sleep(LUSB_REOPEN_GAP_S);   /* usleep() is only defined below 1 s */
         }
         if (!g_running)
             return 0;
@@ -782,7 +787,7 @@ int main(void) {
         }
 
         fprintf(stdout, "\"}\n");
-        if (fflush(stdout) != 0) {
+        if (fflush(stdout) != 0 || ferror(stdout)) {
             stdout_closed = 1;
             break;  /* parent is gone, fall through to cleanup() */
         }
