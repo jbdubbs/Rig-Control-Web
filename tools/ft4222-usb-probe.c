@@ -32,6 +32,7 @@
 
 #include "ft4222-usb.h"
 
+#include <errno.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -79,6 +80,25 @@ static void add_stats(struct ft4222u_stats *sum, const struct ft4222u *d)
     sum->odd_headers += st.odd_headers;
     sum->discarded_bytes += st.discarded_bytes;
     if (st.odd_headers) memcpy(sum->last_odd_header, st.last_odd_header, 2);
+}
+
+/*
+ * Sleep for a fractional number of seconds, keeping tv_nsec within
+ * [0, 999999999] (rounding could otherwise produce 1000000000, which
+ * nanosleep rejects with EINVAL). Resumes only after EINTR, and stops early
+ * once a signal asked the program to stop.
+ */
+static void sleep_seconds(double s)
+{
+    if (!(s > 0)) return;
+    time_t sec = (time_t)s;
+    long nsec = (long)((s - (double)sec) * 1e9 + 0.5);
+    if (nsec >= 1000000000L) { sec += 1; nsec -= 1000000000L; }
+    if (nsec < 0) nsec = 0;
+    struct timespec ts = { sec, nsec };
+    while (nanosleep(&ts, &ts) != 0) {
+        if (errno != EINTR || stop_requested) break;
+    }
 }
 
 static void usage(const char *argv0)
@@ -240,9 +260,7 @@ int main(int argc, char **argv)
             if (reopen && sync_pause > 0 && sync_miss_in_row >= 5) {
                 ts(); printf("5 frames in a row without sync: pausing reads for %.2f s, handle open\n",
                              sync_pause);
-                struct timespec pl = { (time_t)sync_pause,
-                                       (long)((sync_pause - (double)(time_t)sync_pause) * 1e9) };
-                while (nanosleep(&pl, &pl) != 0 && !stop_requested) { }
+                sleep_seconds(sync_pause);
                 pauses++;
                 after_pause = 1;
                 sync_miss_in_row = 0;
@@ -258,9 +276,7 @@ int main(int argc, char **argv)
                 sync_miss_in_row = 0;
                 if (sync_delay > 0) {
                     ts(); printf("staying closed for %.1f s\n", sync_delay);
-                    struct timespec dl = { (time_t)sync_delay,
-                                           (long)((sync_delay - (double)(time_t)sync_delay) * 1e9) };
-                    while (nanosleep(&dl, &dl) != 0 && !stop_requested) { }
+                    sleep_seconds(sync_delay);
                 }
             }
         } else if (sync_miss_in_row) {

@@ -316,3 +316,44 @@ reopen as the fallback, which measured 8 of 8.
 The probe's own "wf1 starts 00" counter in the comparison script fired
 5 times (FTDI) and once (old libusb), never at a resync time. It is not a
 slip indicator; ignore it.
+
+## 2026-12-28: review-d071c8460a notes (GREEN, five P3)
+
+The reviewer worked under the same clean-room limits. All five notes were
+accepted; no new sources were consulted.
+
+1. **`ft4222u_read_frame()` waited out the timeout after a failed OUT.**
+   When the bulk OUT ended with an error status while bulk IN stayed
+   healthy, the loop kept pumping header-only IN packets until the deadline
+   before returning `FT4222U_ERR_USB`. The loop now ends as soon as the OUT
+   has finished with any status other than completed. Test: fake libusb
+   functions (OUT completes with STALL, IN delivers header-only packets)
+   now return `ERR_USB` after one pump, in 3 ms against a 2000 ms timeout;
+   the same test against the previous commit blocks until the timeout.
+2. **`ft4222u_last_error()` read "no FT4222H ... found" after a successful
+   open.** `find_and_open()` filled in that message before searching. It is
+   now set only when the search ends with nothing found. Test: fake device
+   list, matching device: open OK, error text empty; no matching device:
+   `ERR_NODEV` with the message.
+3. **Strict aliasing on `dlsym()` results.** Storing through
+   `*(void **)&fnptr` accessed a function-pointer object through another
+   type (C11 6.5p7). The `void *` is now `memcpy`'d into the function
+   pointer (POSIX guarantees the representations match). Also clean with
+   `-fstrict-aliasing -Wstrict-aliasing=1`.
+4. **A failed IN resubmit was reported as "transfer status -4".** The
+   resubmit result is a libusb error code, not a transfer status; it is now
+   formatted with `lu_err()` ("resubmitting bulk IN failed:
+   LIBUSB_ERROR_NO_DEVICE"). Mapping to `ERR_GONE`/`ERR_USB` is unchanged.
+5. **Probe: fractional sleeps could pass `tv_nsec` = 1000000000.**
+   `nanosleep()` then fails with `EINVAL` and the old loop spun. A new
+   `sleep_seconds()` rounds, carries a full second into `tv_sec`, clamps to
+   [0, 999999999], and resumes only after `EINTR` (stopping early on
+   Ctrl-C). Tested with 0.9999999999, 1.9999999996, 1e-10 and 0.25 s.
+
+Rebuilt clean with gcc 16 and clang, `-Wall -Wextra -Werror -O2`, both also
+with `-std=c11 -pedantic`; still no libusb link dependency. Offline checks
+rerun and passing: ABI `_Static_assert`s against libusb 1.0.30, header
+stripping, and the no-libusb path under valgrind (exit 1, no errors). The
+fake-libusb tests stayed in the session scratchpad: committing them would
+need a place in the C test harness, and the reader's test file is off
+limits to this side of the clean room. No radio test was needed or run.

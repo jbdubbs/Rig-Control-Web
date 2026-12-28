@@ -258,10 +258,18 @@ static int load_libusb(struct ft4222u *d)
         return FT4222U_ERR_NOLIB;
     }
 
+/*
+ * dlsym() returns void *. Copy its bytes into the function pointer with
+ * memcpy rather than storing through a void ** cast, which would access a
+ * function-pointer object through an lvalue of another type (C11 6.5p7).
+ * POSIX guarantees void * and function pointers have the same
+ * representation.
+ */
 #define LOAD(field, sym)                                                     \
     do {                                                                     \
-        *(void **)(&d->lu.field) = dlsym(d->lu.dl, sym);                     \
-        if (!d->lu.field) {                                                  \
+        void *p_ = dlsym(d->lu.dl, sym);                                     \
+        memcpy(&d->lu.field, &p_, sizeof d->lu.field);                       \
+        if (!p_) {                                                           \
             set_err(d, "libusb-1.0 is missing symbol %s", sym);              \
             return FT4222U_ERR_NOLIB;                                        \
         }                                                                    \
@@ -287,8 +295,11 @@ static int load_libusb(struct ft4222u *d)
     LOAD(error_name, "libusb_error_name");
 #undef LOAD
     /* Optional (libusb >= 1.0.16). */
-    *(void **)(&d->lu.set_auto_detach_kernel_driver) =
-        dlsym(d->lu.dl, "libusb_set_auto_detach_kernel_driver");
+    {
+        void *p = dlsym(d->lu.dl, "libusb_set_auto_detach_kernel_driver");
+        memcpy(&d->lu.set_auto_detach_kernel_driver, &p,
+               sizeof d->lu.set_auto_detach_kernel_driver);
+    }
     return FT4222U_OK;
 }
 
@@ -398,8 +409,11 @@ static void in_cb(struct lu_transfer *t)
     if (r == LU_SUCCESS) {
         d->in_busy[i] = 1;
     } else {
-        set_fatal(d, r == LU_ERROR_NO_DEVICE ? FT4222U_ERR_GONE : FT4222U_ERR_USB,
-                  "resubmitting bulk IN", r);
+        /* r is a libusb error code, not a transfer status. */
+        if (!d->fatal) {
+            d->fatal = r == LU_ERROR_NO_DEVICE ? FT4222U_ERR_GONE : FT4222U_ERR_USB;
+            set_err(d, "resubmitting bulk IN failed: %s", lu_err(d, r));
+        }
     }
 }
 
@@ -460,8 +474,6 @@ static int find_and_open(struct ft4222u *d)
         return FT4222U_ERR_USB;
     }
     int rc = FT4222U_ERR_NODEV;
-    set_err(d, "no FT4222H (USB %04x:%04x) found; is the radio on and SCU-LAN10 set to ON?",
-            FT4222U_VID, FT4222U_PID);
     for (long i = 0; i < n; i++) {
         struct lu_device_descriptor desc;
         if (d->lu.get_device_descriptor(list[i], &desc) != LU_SUCCESS) continue;
@@ -481,6 +493,9 @@ static int find_and_open(struct ft4222u *d)
         break;                     /* spec: first 0403:601c device only */
     }
     d->lu.free_device_list(list, 1);
+    if (rc == FT4222U_ERR_NODEV)
+        set_err(d, "no FT4222H (USB %04x:%04x) found; is the radio on and SCU-LAN10 set to ON?",
+                FT4222U_VID, FT4222U_PID);
     return rc;
 }
 
@@ -716,7 +731,15 @@ int ft4222u_read_frame(struct ft4222u *d, uint8_t frame[FT4222U_FRAME_SIZE], int
     d->out_busy = 1;
 
     int64_t deadline = now_ms() + timeout_ms;
-    while (!d->fatal && !(d->out_done && d->acc_len >= FT4222U_FRAME_SIZE)) {
+    /*
+     * Done when the OUT has finished and a whole frame is in, or as soon as
+     * the OUT has finished with an error: no more data can arrive for this
+     * frame then, and waiting would only pump header-only IN packets until
+     * the deadline.
+     */
+    while (!d->fatal &&
+           !(d->out_done &&
+             (d->out_status != LU_TRANSFER_COMPLETED || d->acc_len >= FT4222U_FRAME_SIZE))) {
         int64_t left = deadline - now_ms();
         if (left <= 0) break;
         if ((r = pump(d, (int)left)) != FT4222U_OK) {
