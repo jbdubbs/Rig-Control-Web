@@ -79,10 +79,12 @@ typedef uint32_t FT_STATUS;
 
 /* FT4222_SPIMaster_Init parameters */
 #define SPI_IO_SINGLE  1   /* single-bit SPI */
-#define CLK_DIV_64     6   /* system clock / 64 */
+#define CLK_DIV_64     6   /* system clock / 64: 60 MHz / 64 = 937.5 kHz SPI clock */
 #define CLK_IDLE_HIGH  1
 #define CLK_LEADING    0
-#define SYS_CLK_24     0   /* FT4222 clock index passed to FT4222_SetClock */
+#define SYS_CLK_60     0   /* FT4222_ClockRate index 0 = SYS_CLK_60 (60 MHz system clock),
+                              * passed to FT4222_SetClock. Was misnamed SYS_CLK_24; the value
+                              * (0) has never changed and must stay as it is. */
 
 #define FT_PURGE_RX    1
 #define FT_PURGE_TX    2
@@ -713,7 +715,7 @@ static int lusb_open_and_init(void) {
         goto fail;
     }
 
-    /* Configure SPI Master: Single I/O, CLK_DIV_64, CPOL=1, CPHA=0, CS0 active-low */
+    /* Configure SPI Master: Single I/O, CLK_DIV_64 (937.5 kHz), CPOL=1, CPHA=0, CS0 active-low */
     static const struct { uint8_t cmd; uint8_t val; const char *name; } init_seq[] = {
         { FT4222_CMD_SPI_RESET_XACT, 0,                     "SPI_RESET_XACT" },
         { FT4222_CMD_SPI_RESET,      0,                     "SPI_RESET"      },
@@ -723,7 +725,7 @@ static int lusb_open_and_init(void) {
         { FT4222_CMD_SPI_CAPTURE,    CLK_LEADING,           "SPI_CAPTURE"    },
         { FT4222_CMD_SPI_CS_ACTIVE,  FT4222_CS_ACTIVE_LOW,  "SPI_CS_ACTIVE"  },
         { FT4222_CMD_SPI_CS_MASK,    0x01,                  "SPI_CS_MASK"    },
-        { FT4222_CMD_SET_CLOCK,      SYS_CLK_24,            "SET_CLOCK"      },
+        { FT4222_CMD_SET_CLOCK,      SYS_CLK_60,            "SET_CLOCK"      },
         { FT4222_CMD_SET_MODE,       FT4222_MODE_SPI_MASTER,"SET_MODE"       }
     };
     for (size_t i = 0; i < sizeof(init_seq) / sizeof(init_seq[0]); i++) {
@@ -1101,7 +1103,7 @@ static int setup_device(void) {
     if (g_backend == BACKEND_LIBUSB) {
         if (g_lusb.handle) {
             lusb_close_device();
-            /* Hold CS deasserted long enough (> one frame period ≈ 87 ms at 375 kHz)
+            /* Hold CS deasserted long enough (> one frame period: 4096 bytes at 937.5 kHz ≈ 35 ms)
              * for the DSP's SPI state machine to reset its frame byte counter. */
             usleep(250000);
         }
@@ -1115,7 +1117,7 @@ static int setup_device(void) {
         pFT4222_UnInitialize(g_device);
         pFT_Close(g_device);
         g_device = NULL;
-        /* Hold CS deasserted long enough (> one frame period ≈ 87 ms at 375 kHz)
+        /* Hold CS deasserted long enough (> one frame period: 4096 bytes at 937.5 kHz ≈ 35 ms)
          * for the DSP's SPI state machine to reset its frame byte counter. */
 #ifdef _WIN32
         Sleep(250);
@@ -1165,7 +1167,7 @@ static int setup_device(void) {
         goto fail;
     }
 
-    st = pFT4222_SetClock(g_device, SYS_CLK_24);
+    st = pFT4222_SetClock(g_device, SYS_CLK_60);
     if (st != FT4222_OK) {
         fprintf(stdout, "OPEN_ERROR: FT4222_SetClock failed (status %u)\n", (unsigned)st);
         goto fail;
@@ -1318,7 +1320,12 @@ int main(void) {
     signal(SIGTERM, sig_handler);
     signal(SIGINT,  sig_handler);
     signal(SIGHUP,  sig_handler);
-    signal(SIGPIPE, sig_handler);
+    /* Ignore SIGPIPE: when the parent dies, writes to the closed stdout/stderr
+     * must fail with EPIPE rather than raise signals. Otherwise the second
+     * SIGPIPE (from logging the first) hits sig_handler's _exit(0) path and
+     * cleanup() never releases the USB device. The fflush(stdout) check at
+     * the end of the frame loop notices the closed pipe and exits cleanly. */
+    signal(SIGPIPE, SIG_IGN);
 #endif
 
     if (!load_libraries()) {
@@ -1340,6 +1347,7 @@ int main(void) {
     int resync_count = 0;
     int frame_ready = 0;          /* 1 if g_frame already holds a verified frame from resync */
     int log_next_frame_bytes = 1; /* log bytes[4088..4095] of the first frame after (re-)init */
+    int stdout_closed = 0;        /* fflush(stdout) failed: parent has gone away */
 
     while (g_running) {
         if (!frame_ready) {
@@ -1471,10 +1479,16 @@ int main(void) {
         }
 
         fprintf(stdout, "\"}\n");
-        fflush(stdout);
+        if (fflush(stdout) != 0) {
+            stdout_closed = 1;
+            break;  /* parent is gone, fall through to cleanup() */
+        }
     }
 
-    if (g_sig_count > 0) {
+    if (stdout_closed) {
+        fprintf(stderr, "[FT4222] stdout closed (parent exited), shutting down\n");
+    }
+    else if (g_sig_count > 0) {
         fprintf(stderr, "[FT4222] Signal received, shutting down\n");
     }
 #ifndef _WIN32
