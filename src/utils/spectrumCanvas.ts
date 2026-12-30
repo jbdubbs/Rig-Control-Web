@@ -40,6 +40,7 @@ export function drawFilledSpectrumLine(
   strokeStyle: string,
   fillStyle: string,
 ): void {
+  if (vertexCount <= 0) return;
   ctx.beginPath();
   ctx.strokeStyle = strokeStyle;
   ctx.fillStyle = fillStyle;
@@ -50,7 +51,7 @@ export function drawFilledSpectrumLine(
     const y = h - norm * h;
     if (i === 0) { ctx.moveTo(x, h); ctx.lineTo(x, y); } else { ctx.lineTo(x, y); }
   }
-  ctx.lineTo(w, h);
+  ctx.lineTo(Math.max(w, xAt(vertexCount - 1)), h);
   ctx.closePath();
   ctx.fill();
   ctx.stroke();
@@ -59,7 +60,8 @@ export function drawFilledSpectrumLine(
 // Writes exactly `w` pixels into rowBuf (a Uint32Array, or a subarray view into a larger
 // ImageData buffer for the full-repaint case). effectiveLength is the divisor for `step` —
 // a caller passes its full row length to display the whole row, or a sub-range (e.g. a
-// bandwidth-limited bin count) to display only a portion of it.
+// bandwidth-limited bin count) to display only a portion of it. Optional viewStart/viewSpan
+// zoom into a normalized [viewStart, viewStart + viewSpan] sub-window of effectiveLength.
 export function paintWaterfallRow(
   rowBuf: Uint32Array,
   line: ArrayLike<number>,
@@ -69,10 +71,14 @@ export function paintWaterfallRow(
   effFloor: number,
   effCeiling: number,
   colorMap: Uint32Array,
+  viewStart = 0,
+  viewSpan = 1,
 ): void {
-  const step = effectiveLength / w;
+  if (effectiveLength <= 0 || w <= 0) return;
+  const startBin = viewStart * effectiveLength;
+  const step = (viewSpan * effectiveLength) / w;
   for (let col = 0; col < w; col++) {
-    const idx = Math.min(effectiveLength - 1, Math.floor(col * step));
+    const idx = Math.max(0, Math.min(effectiveLength - 1, Math.floor(startBin + col * step)));
     const db = toDb(line[idx]);
     const norm = Math.max(0, Math.min(1, (db - effFloor) / (effCeiling - effFloor)));
     rowBuf[col] = amplitudeToPixel(Math.round(norm * 255), 0, 255, colorMap);
@@ -92,12 +98,14 @@ export function paintWaterfallFull(
   effFloor: number,
   effCeiling: number,
   colorMap: Uint32Array,
+  viewStart = 0,
+  viewSpan = 1,
 ): void {
   const visibleLines = Math.min(lines.length, wh);
   const imageData = wfCtx.createImageData(w, wh);
   const buf32 = new Uint32Array(imageData.data.buffer);
   for (let row = 0; row < visibleLines; row++) {
-    paintWaterfallRow(buf32.subarray(row * w, row * w + w), lines[row], effectiveLength, w, toDb, effFloor, effCeiling, colorMap);
+    paintWaterfallRow(buf32.subarray(row * w, row * w + w), lines[row], effectiveLength, w, toDb, effFloor, effCeiling, colorMap, viewStart, viewSpan);
   }
   wfCtx.putImageData(imageData, 0, 0);
 }
