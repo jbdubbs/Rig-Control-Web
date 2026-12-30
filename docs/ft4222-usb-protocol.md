@@ -4,7 +4,7 @@ This document records the USB traffic that FTDI's own `libft4222` sends to
 the FT-710's built-in FT4222H when `ft4222-scope-reader` streams the spectrum
 scope. It is written from a usbmon capture of that library driving the real
 radio, and nothing else. It is the specification for the native libusb backend
-in `ft4222-scope-reader.c`.
+in `ft4222-usb.c`.
 
 **Clean-room rule for whoever implements from this document:** work only from
 this document, the libusb-1.0 API documentation and the parts of
