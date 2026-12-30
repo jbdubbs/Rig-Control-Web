@@ -148,37 +148,27 @@ and Podman.
 
 ### FT4222 (FT-710 spectrum scope)
 
-Verified working end to end against a real FT-710 during development —
-harder to set up than serial or audio, but reliable once configured. Three
-things beyond serial/audio, all pre-written (commented out) in
-`docker-compose.yml` — uncomment every line tagged "FT4222" there:
+Verified working end to end against a real FT-710 — `ft4222-scope-reader`
+uses the open-source `libusb-1.0` library (`libusb-1.0-0`) already baked into
+the container image, so **no proprietary host `libft4222` installation or
+`/usr/local/lib` bind mount is required**. Just uncomment the USB bus lines
+tagged "FT4222" in `docker-compose.yml`:
 
-1. **Install `libft4222` on the host first**, following
-   [FT-710 Spectrum Scope Setup](Spectrum-Scope-FT-710) — FTDI doesn't
-   distribute it through any Linux package manager, only a direct download
-   from ftdi.com. It's deliberately **not** baked into the published
-   image: doing so would mean redistributing FTDI's proprietary SDK binary
-   through a public Docker Hub image, which its license doesn't clearly
-   permit. `docker-compose.yml` instead bind-mounts your own,
-   already-licensed host installation (the whole `/usr/local/lib`
-   directory, not a specific filename, since the exact patch version
-   varies by what you downloaded).
-2. **The whole USB bus**, not a specific device path — the FT4222 library
-   enumerates devices itself by VID:PID rather than opening a fixed path,
-   and bus/device numbers renumber on replug/reboot anyway. Needs both the
-   bind mount and a cgroup rule granting the USB device class (a separate
-   permission layer from file mode bits). The host's udev rules still
-   govern access even through a bind mount — same as running on bare
-   metal.
-3. **`LD_LIBRARY_PATH=/usr/local/lib`** — required because `dlopen()`
-   needs it: the image's `ld.so.cache` was built without `libft4222` (it
-   only exists via the runtime bind mount), so the bare
-   `dlopen("libft4222.so")` call in `ft4222-scope-reader.c` wouldn't
-   otherwise find it.
+- **The whole USB bus**, not a specific device path — `ft4222-scope-reader`
+  enumerates the FT4222H (`0403:601c`) by VID:PID rather than opening a fixed
+  path, and bus/device numbers renumber on replug/reboot anyway. Needs both
+  the bind mount and a cgroup rule granting the USB device class (a separate
+  permission layer from file mode bits). The host's udev rules from
+  [FT-710 Spectrum Scope Setup](Spectrum-Scope-FT-710) still govern access
+  even through a bind mount — same as running on bare metal.
+
+*(Optional fallback: if you ever want to force FTDI's proprietary `libft4222.so`
+inside Docker, bind-mount `/usr/local/lib:/usr/local/lib:ro` and set
+`LD_LIBRARY_PATH=/usr/local/lib` and `FT4222_BACKEND=libft4222`.)*
 
 The systemd deployment remains slightly simpler for FT4222 specifically
-(no bus-renumbering or library-mounting considerations) — but Docker is a
-fully supported, verified option too, not a fallback.
+(no bus-passthrough considerations) — but Docker is a fully supported,
+verified option too, not a fallback.
 
 ---
 

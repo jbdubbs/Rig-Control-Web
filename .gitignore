@@ -21,3 +21,6 @@ tests/.rcw-test-data-hardware/
 tests/.auth-hardware/
 playwright-report/
 test-results/
+
+# USB captures from scripts/ft4222-usb-capture.sh (raw captures include other USB devices)
+captures/

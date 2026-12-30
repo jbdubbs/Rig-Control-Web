@@ -700,7 +700,7 @@ function SpectrumHamlibPanel({
             ) : spectrumSettings.source === "ft4222" ? (
               <>
                 <div>• Yaesu FT-710 connected via USB</div>
-                <div>• libft4222 must be installed (FTDI FT4222 driver)</div>
+                <div>• Linux/macOS: uses system libusb-1.0 automatically (no proprietary driver required); Windows: FTDI ftd2xx.dll + LibFT4222-64.dll</div>
                 <div>• <a href="https://github.com/jbdubbs/Rig-Control-Web/wiki/Spectrum-Scope-FT-710" target="_blank" rel="noreferrer" className="text-emerald-400 underline hover:text-emerald-300">See wiki for setup instructions</a></div>
               </>
             ) : (

@@ -60,7 +60,7 @@ WORKDIR /build
 
 COPY scripts/hamlib-repo.mjs scripts/build-rigctld.mjs scripts/build-cw-helper.mjs \
      scripts/build-ft4222-reader.mjs scripts/build-wsjtx-bridge.mjs ./scripts/
-COPY cw-key-helper.c ft4222-scope-reader.c wsjtx-bridge.c ./
+COPY cw-key-helper.c ft4222-scope-reader.c ft4222-usb.c ft4222-usb.h wsjtx-bridge.c ./
 
 RUN --mount=type=secret,id=hamlib_rcw_token \
     test -s /run/secrets/hamlib_rcw_token \

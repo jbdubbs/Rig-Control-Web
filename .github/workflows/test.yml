@@ -61,13 +61,29 @@ jobs:
           cache: 'npm'
 
       - name: Install Linux system dependencies
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libopus-dev
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev libopus-dev libusb-1.0-0-dev
 
       - name: Install dependencies
         run: npm ci
 
       - name: Run unit tests
         run: npm test
+
+      - name: Compile and unit-test ft4222-scope-reader C helper
+        run: |
+          gcc -Wall -Wextra -Werror -O2 -o /tmp/ft4222-scope-reader ft4222-scope-reader.c -ldl
+          grep -q -a -F libusb_init /tmp/ft4222-scope-reader
+          grep -q -a -F libusb_init bin/linux/ft4222-scope-reader
+          MAX_GLIBC=$(objdump -T bin/linux/ft4222-scope-reader | grep -oP 'GLIBC_\K[0-9]+\.[0-9]+' | sort -V | tail -1)
+          echo "bin/linux/ft4222-scope-reader requires glibc <= $MAX_GLIBC"
+          MAJOR=$(echo "$MAX_GLIBC" | cut -d. -f1)
+          MINOR=$(echo "$MAX_GLIBC" | cut -d. -f2)
+          if [ "$MAJOR" -gt 2 ] || { [ "$MAJOR" -eq 2 ] && [ "$MINOR" -gt 39 ]; }; then
+            echo "::error::bin/linux/ft4222-scope-reader requires glibc $MAX_GLIBC, newer than floor 2.39"
+            exit 1
+          fi
+          gcc -Wall -Wextra -Werror -Wno-unused-function -O2 -o /tmp/ft4222-scope-reader-test tests/ft4222-scope-reader.test.c -ldl
+          /tmp/ft4222-scope-reader-test
 
   e2e:
     runs-on: ubuntu-24.04

@@ -160,7 +160,7 @@ The Yaesu FT-710's single USB cable exposes three devices to your computer: the 
 
 #### Requirements
 
-- **`libft4222`** from FTDI must be installed on your computer. See the [FT-710 Spectrum Scope Setup](Spectrum-Scope-FT-710) page for full platform-specific setup instructions (Linux, macOS, Windows).
+- **Linux / macOS:** uses the open-source system `libusb-1.0` library automatically (no proprietary FTDI `libft4222` download required; Linux only needs a udev rule for `0403:601c`). **Windows:** requires FTDI's `ftd2xx.dll` and `LibFT4222-64.dll`. See the [FT-710 Spectrum Scope Setup](Spectrum-Scope-FT-710) page for full platform-specific setup instructions.
 - The spectrum output must be enabled in the radio's menu: **OPERATION SETTING → GENERAL → SCU-LAN10: ON**. (This enables the FT-710's built-in FT4222H chip over USB — no physical SCU-LAN10 device is needed.)
 
 #### Enabling

@@ -70,7 +70,7 @@ The packages declare all required dependencies, which the package manager instal
 |---|---|---|---|
 | `libasound.so.2` | `libasound2` | `alsa-lib` | PortAudio (naudiodon) — ALSA audio backend |
 | `libpulse.so.0` | `libpulse0` | `pulseaudio-libs` | PortAudio (naudiodon) — PulseAudio audio backend |
-| `libusb-1.0.so.0` | `libusb-1.0-0` | `libusb1` | `rigctld` — USB radio communication |
+| `libusb-1.0.so.0` | `libusb-1.0-0` | `libusb1` | `rigctld` — USB radio communication; `ft4222-scope-reader` — FT-710 spectrum scope |
 | `libreadline.so.8` | `libreadline8` | `readline` | `rigctld` — interactive console support |
 
 ### Electron Runtime Dependencies
@@ -90,7 +90,7 @@ If you run a minimal or server installation without either PulseAudio or PipeWir
 
 ## FT-710 Spectrum Scope
 
-The FT4222 USB spectrum scope reader requires `libft4222`, which is not available as a distro package. See [ft4222-spectrum-setup.md](ft4222-spectrum-setup.md) for manual installation instructions.
+On Linux, `ft4222-scope-reader` uses the system `libusb-1.0` library (`libusb-1.0-0` / `libusb1` / `libusb`) directly — no proprietary FTDI `libft4222` download is required. Only a udev rule for non-root USB access to `0403:601c` is needed; see [ft4222-spectrum-setup.md](ft4222-spectrum-setup.md) for setup instructions.
 
 ## AppImage vs Native Packages
 

@@ -89,7 +89,7 @@ test.describe('SpectrumHamlibPanel (FT-710 / FT4222) against real hardware', () 
         .catch(() => null);
       throw new Error(
         'FT4222 reader is not running — is the FT-710 connected via USB with SCU-LAN10 ' +
-          `enabled, and is libft4222 installed? Reported error: ${errorDetail ?? '(none reported)'}`,
+          `enabled, and is libusb-1.0 (Linux/macOS) or libft4222 (Windows) configured? Reported error: ${errorDetail ?? '(none reported)'}`,
       );
     }
 

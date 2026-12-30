@@ -28,11 +28,9 @@ services:
 
     environment:
       RCW_DATA_DIR: /data
-      # LD_LIBRARY_PATH: /usr/local/lib # FT4222
 
     volumes:
       - rcw-data:/data
-      # - /usr/local/lib:/usr/local/lib:ro # FT4222: bind-mount host libft4222
 
 volumes:
   rcw-data:
